@@ -27,7 +27,7 @@ use crate::{
 
 const FILE_URL_TTL_SECS: u64 = 900;
 
-fn env_prefix(state: &AppState) -> &'static str {
+pub(super) fn env_prefix(state: &AppState) -> &'static str {
     match state.environment {
         crate::config::Environment::Staging => "companies-staging",
         crate::config::Environment::Main => "companies-main",
@@ -444,8 +444,7 @@ pub async fn create_tariff(
     Path(id): Path<i32>,
     Json(payload): Json<CompanyTariffRequest>,
 ) -> Result<(StatusCode, Json<CompanyDetail>)> {
-    if payload.price_per_kg < Decimal::ZERO || payload.fixed_fee.is_some_and(|f| f < Decimal::ZERO)
-    {
+    if payload.fixed_fee < Decimal::ZERO {
         return Err(AppError::BadRequest("ტარიფი უარყოფითი ვერ იქნება".to_string()));
     }
     ensure_company(&state, id).await?;
@@ -743,7 +742,6 @@ pub async fn export_companies(
                 vec![
                     name_of(t.company_id).into(),
                     t.waste_type.label().into(),
-                    t.price_per_kg.into(),
                     t.fixed_fee.into(),
                     t.effective_from.to_string().into(),
                     t.note.into(),
@@ -756,8 +754,7 @@ pub async fn export_companies(
             &[
                 "კომპანია",
                 "ნარჩენის ტიპი",
-                "ფასი 1 კგ (₾)",
-                "ფიქსირებული საფასური (₾)",
+                "ფიქსირებული ფასი (₾)",
                 "მოქმედებს",
                 "შენიშვნა",
             ],
@@ -790,7 +787,6 @@ pub async fn export_companies(
                     p.address_snapshot.into(),
                     p.waste_type.label().into(),
                     p.quantity_kg.into(),
-                    p.unit_price.map(Cell::from).unwrap_or_else(|| "".into()),
                     p.amount.into(),
                     p.status.label().into(),
                     p.invoice_number.into(),
@@ -809,7 +805,6 @@ pub async fn export_companies(
                 "მისამართი",
                 "ნარჩენის ტიპი",
                 "რაოდენობა (კგ)",
-                "ფასი 1 კგ (₾)",
                 "ღირებულება (₾)",
                 "სტატუსი",
                 "ინვოისი",

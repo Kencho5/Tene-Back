@@ -13,6 +13,7 @@ mod products;
 mod register;
 mod send_code;
 mod sliders;
+mod store_locations;
 mod tasks;
 mod user_addresses;
 
@@ -23,7 +24,7 @@ use axum::{
 
 use crate::{
     AppState,
-    middleware::{admin_middleware, auth_middleware, operator_middleware},
+    middleware::{admin_middleware, auth_middleware, logistics_middleware, operator_middleware},
 };
 
 pub fn create_router() -> Router<AppState> {
@@ -40,6 +41,7 @@ pub fn create_router() -> Router<AppState> {
         .route("/payments/redirect", get(orders::payment_redirect))
         .merge(admin_routes())
         .merge(company_routes())
+        .merge(pickup_routes())
         .merge(operator_routes())
 }
 
@@ -89,12 +91,6 @@ fn company_routes() -> Router<AppState> {
             delete(companies::delete_tariff),
         )
         .route("/admin/contracts", get(companies::list_contracts))
-        .route("/admin/pickups", get(company_pickups::search_pickups))
-        .route("/admin/pickups", post(company_pickups::create_pickup))
-        .route(
-            "/admin/pickups/{id}",
-            put(company_pickups::update_pickup).delete(company_pickups::delete_pickup),
-        )
         .route(
             "/admin/pickups/{id}/confirm",
             post(company_pickups::confirm_pickup),
@@ -110,6 +106,31 @@ fn company_routes() -> Router<AppState> {
             patch(company_pickups::set_invoice_payment),
         )
         .layer(middleware::from_fn(admin_middleware))
+}
+
+fn pickup_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/admin/pickups",
+            get(company_pickups::search_pickups).post(company_pickups::create_pickup),
+        )
+        .route(
+            "/admin/pickups/companies",
+            get(company_pickups::list_company_options),
+        )
+        .route(
+            "/admin/pickups/{id}",
+            put(company_pickups::update_pickup).delete(company_pickups::delete_pickup),
+        )
+        .route(
+            "/admin/pickups/{id}/photos",
+            put(company_pickups::generate_photo_urls),
+        )
+        .route(
+            "/admin/pickups/{id}/photos/{photo_id}",
+            delete(company_pickups::delete_photo),
+        )
+        .layer(middleware::from_fn(logistics_middleware))
 }
 
 fn auth_routes() -> Router<AppState> {
@@ -154,6 +175,14 @@ fn blogs_routes() -> Router<AppState> {
         .route("/blogs", get(blogs::list_public_blogs))
         .route("/blogs/{slug}", get(blogs::get_public_blog))
         .route("/sliders", get(sliders::get_public_sliders))
+        .route(
+            "/store-locations",
+            get(store_locations::search_store_locations),
+        )
+        .route(
+            "/store-locations/nearby",
+            get(store_locations::nearby_store_locations),
+        )
 }
 
 fn categories_routes() -> Router<AppState> {

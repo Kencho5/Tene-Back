@@ -17,7 +17,6 @@ const NO_RECIPIENTS: &str = "ინვოისის მიმღები ე�
 
 pub struct PickupPricing {
     pub tariff_id: Option<i32>,
-    pub unit_price: Option<Decimal>,
     pub fixed_fee: Decimal,
     pub amount: Decimal,
     pub amount_overridden: bool,
@@ -37,7 +36,6 @@ pub async fn price_pickup<'e>(
     company_id: i32,
     waste_type: WasteType,
     pickup_date: NaiveDate,
-    quantity_kg: Decimal,
     manual_amount: Option<Decimal>,
 ) -> Result<PickupPricing> {
     let tariff =
@@ -51,7 +49,6 @@ pub async fn price_pickup<'e>(
         }
         return Ok(PickupPricing {
             tariff_id: tariff.as_ref().map(|t| t.id),
-            unit_price: tariff.as_ref().map(|t| t.price_per_kg),
             fixed_fee: Decimal::ZERO,
             amount: round_money(amount),
             amount_overridden: true,
@@ -67,9 +64,8 @@ pub async fn price_pickup<'e>(
 
     Ok(PickupPricing {
         tariff_id: Some(tariff.id),
-        unit_price: Some(tariff.price_per_kg),
         fixed_fee: tariff.fixed_fee,
-        amount: round_money(tariff.fixed_fee + quantity_kg * tariff.price_per_kg),
+        amount: round_money(tariff.fixed_fee),
         amount_overridden: false,
     })
 }
@@ -95,12 +91,10 @@ pub async fn confirm_pickup(
             pickup.company_id,
             pickup.waste_type,
             pickup.pickup_date,
-            pickup.quantity_kg,
             None,
         )
         .await?;
         pickup.tariff_id = pricing.tariff_id;
-        pickup.unit_price = pricing.unit_price;
         pickup.fixed_fee = pricing.fixed_fee;
         pickup.amount = pricing.amount;
     }
@@ -208,35 +202,14 @@ fn render_invoice(
     let service = format!("{} ნარჩენის გატანა", pickup.waste_type.label());
     let pickup_date = format_date(pickup.pickup_date);
 
-    let mut rows = String::new();
-    let main_row = |unit: String, line: Decimal| {
-        format!(
-            "<tr><td>{}</td><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{} ₾</td></tr>",
-            html_escape(&service),
-            pickup_date,
-            format_kg(pickup.quantity_kg),
-            unit,
-            format_money(line),
-        )
-    };
-
-    match (pickup.amount_overridden, pickup.unit_price) {
-        (false, Some(unit_price)) => {
-            rows.push_str(&main_row(
-                format!("{} ₾/კგ", format_money(unit_price)),
-                round_money(pickup.quantity_kg * unit_price),
-            ));
-            if pickup.fixed_fee > Decimal::ZERO {
-                rows.push_str(&format!(
-                    "<tr><td>მომსახურების საფასური</td><td>{}</td><td class=\"num\">1</td><td class=\"num\">{} ₾</td><td class=\"num\">{} ₾</td></tr>",
-                    pickup_date,
-                    format_money(pickup.fixed_fee),
-                    format_money(pickup.fixed_fee),
-                ));
-            }
-        }
-        _ => rows.push_str(&main_row("—".to_string(), pickup.amount)),
-    }
+    let rows = format!(
+        "<tr><td>{}</td><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{} ₾</td><td class=\"num\">{} ₾</td></tr>",
+        html_escape(&service),
+        pickup_date,
+        format_kg(pickup.quantity_kg),
+        format_money(pickup.amount),
+        format_money(pickup.amount),
+    );
 
     let address_block = pickup
         .address_snapshot

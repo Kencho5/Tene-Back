@@ -1,12 +1,14 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use sqlx::{PgExecutor, PgPool};
+use std::collections::HashMap;
+use uuid::Uuid;
 
 use crate::{
     error::Result,
     models::{
-        CompanyInvoice, CompanyPickup, InvoiceDelivery, InvoiceQuery, PickupQuery, PickupStatus,
-        WasteType,
+        CompanyAddress, CompanyInvoice, CompanyPickup, InvoiceDelivery, InvoiceQuery,
+        PickupCompanyOption, PickupPhoto, PickupQuery, PickupStatus, WasteType,
     },
 };
 
@@ -15,7 +17,7 @@ const MAX_PAGE_SIZE: i64 = 200;
 
 const PICKUP_SQL: &str = r#"
     SELECT p.id, p.company_id, c.name AS company_name, p.address_id, p.address_snapshot,
-        p.pickup_date, p.waste_type, p.quantity_kg, p.tariff_id, p.unit_price, p.fixed_fee,
+        p.pickup_date, p.waste_type, p.quantity_kg, p.tariff_id, p.fixed_fee,
         p.amount, p.amount_overridden, p.status, p.notes,
         cu.name AS created_by_name, fu.name AS confirmed_by_name, p.confirmed_at,
         i.id AS invoice_id, i.invoice_number, p.created_at, p.updated_at
@@ -49,7 +51,6 @@ pub struct NewPickup<'a> {
     pub waste_type: WasteType,
     pub quantity_kg: Decimal,
     pub tariff_id: Option<i32>,
-    pub unit_price: Option<Decimal>,
     pub fixed_fee: Decimal,
     pub amount: Decimal,
     pub amount_overridden: bool,
@@ -66,7 +67,6 @@ pub struct LockedPickup {
     pub amount: Decimal,
     pub amount_overridden: bool,
     pub tariff_id: Option<i32>,
-    pub unit_price: Option<Decimal>,
     pub fixed_fee: Decimal,
     pub status: PickupStatus,
     pub address_snapshot: Option<String>,
@@ -152,9 +152,9 @@ pub async fn insert_pickup<'e>(
         r#"
         INSERT INTO company_pickups (
             company_id, address_id, address_snapshot, pickup_date, waste_type, quantity_kg,
-            tariff_id, unit_price, fixed_fee, amount, amount_overridden, notes, created_by
+            tariff_id, fixed_fee, amount, amount_overridden, notes, created_by
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         RETURNING id
         "#,
     )
@@ -165,7 +165,6 @@ pub async fn insert_pickup<'e>(
     .bind(p.waste_type)
     .bind(p.quantity_kg)
     .bind(p.tariff_id)
-    .bind(p.unit_price)
     .bind(p.fixed_fee)
     .bind(p.amount)
     .bind(p.amount_overridden)
@@ -181,9 +180,9 @@ pub async fn update_pending_pickup(pool: &PgPool, id: i32, p: &NewPickup<'_>) ->
         r#"
         UPDATE company_pickups
         SET company_id = $1, address_id = $2, address_snapshot = $3, pickup_date = $4,
-            waste_type = $5, quantity_kg = $6, tariff_id = $7, unit_price = $8, fixed_fee = $9,
-            amount = $10, amount_overridden = $11, notes = $12, updated_at = NOW()
-        WHERE id = $13 AND status = 'pending'
+            waste_type = $5, quantity_kg = $6, tariff_id = $7, fixed_fee = $8,
+            amount = $9, amount_overridden = $10, notes = $11, updated_at = NOW()
+        WHERE id = $12 AND status = 'pending'
         RETURNING id
         "#,
     )
@@ -194,7 +193,6 @@ pub async fn update_pending_pickup(pool: &PgPool, id: i32, p: &NewPickup<'_>) ->
     .bind(p.waste_type)
     .bind(p.quantity_kg)
     .bind(p.tariff_id)
-    .bind(p.unit_price)
     .bind(p.fixed_fee)
     .bind(p.amount)
     .bind(p.amount_overridden)
@@ -217,7 +215,7 @@ pub async fn lock_pickup<'e>(ex: impl PgExecutor<'e>, id: i32) -> Result<Option<
     let row = sqlx::query_as::<_, LockedPickup>(
         r#"
         SELECT id, company_id, pickup_date, waste_type, quantity_kg, amount, amount_overridden,
-               tariff_id, unit_price, fixed_fee, status, address_snapshot
+               tariff_id, fixed_fee, status, address_snapshot
         FROM company_pickups
         WHERE id = $1
         FOR UPDATE
@@ -238,13 +236,12 @@ pub async fn mark_pickup_confirmed<'e>(
         r#"
         UPDATE company_pickups
         SET status = 'confirmed', confirmed_by = $1, confirmed_at = NOW(),
-            tariff_id = $2, unit_price = $3, fixed_fee = $4, amount = $5, updated_at = NOW()
-        WHERE id = $6
+            tariff_id = $2, fixed_fee = $3, amount = $4, updated_at = NOW()
+        WHERE id = $5
         "#,
     )
     .bind(confirmed_by)
     .bind(p.tariff_id)
-    .bind(p.unit_price)
     .bind(p.fixed_fee)
     .bind(p.amount)
     .bind(p.id)
@@ -419,6 +416,93 @@ pub async fn record_delivery(
 
     tx.commit().await?;
     Ok(delivery)
+}
+
+const PHOTO_SQL: &str = r#"
+    SELECT ph.id, ph.pickup_id, ph.photo_uuid, ph.extension, u.name AS uploaded_by_name, ph.created_at
+    FROM company_pickup_photos ph
+    LEFT JOIN users u ON u.id = ph.uploaded_by
+"#;
+
+pub async fn photos_for_pickups(pool: &PgPool, pickup_ids: &[i32]) -> Result<Vec<PickupPhoto>> {
+    let sql = format!("{PHOTO_SQL} WHERE ph.pickup_id = ANY($1) ORDER BY ph.created_at, ph.id");
+    let rows = sqlx::query_as::<_, PickupPhoto>(&sql)
+        .bind(pickup_ids)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows)
+}
+
+pub async fn insert_photo(
+    pool: &PgPool,
+    pickup_id: i32,
+    photo_uuid: Uuid,
+    extension: &str,
+    uploaded_by: i32,
+) -> Result<i32> {
+    let id = sqlx::query_scalar(
+        r#"
+        INSERT INTO company_pickup_photos (pickup_id, photo_uuid, extension, uploaded_by)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id
+        "#,
+    )
+    .bind(pickup_id)
+    .bind(photo_uuid)
+    .bind(extension)
+    .bind(uploaded_by)
+    .fetch_one(pool)
+    .await?;
+    Ok(id)
+}
+
+pub async fn delete_photo(pool: &PgPool, pickup_id: i32, photo_id: i32) -> Result<Option<PickupPhoto>> {
+    let row = sqlx::query_as::<_, PickupPhoto>(
+        r#"
+        DELETE FROM company_pickup_photos
+        WHERE id = $1 AND pickup_id = $2
+        RETURNING id, pickup_id, photo_uuid, extension, NULL::text AS uploaded_by_name, created_at
+        "#,
+    )
+    .bind(photo_id)
+    .bind(pickup_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
+}
+
+pub async fn pickup_company_options(pool: &PgPool) -> Result<Vec<PickupCompanyOption>> {
+    let companies: Vec<(i32, String, bool)> = sqlx::query_as(
+        "SELECT id, name, requires_confirmation FROM companies WHERE is_active ORDER BY name",
+    )
+    .fetch_all(pool)
+    .await?;
+    let addresses = sqlx::query_as::<_, CompanyAddress>(
+        r#"
+        SELECT a.id, a.company_id, a.label, a.city, a.address, a.created_at
+        FROM company_addresses a
+        JOIN companies c ON c.id = a.company_id
+        WHERE c.is_active
+        ORDER BY a.id
+        "#,
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let mut by_company: HashMap<i32, Vec<CompanyAddress>> = HashMap::new();
+    for a in addresses {
+        by_company.entry(a.company_id).or_default().push(a);
+    }
+
+    Ok(companies
+        .into_iter()
+        .map(|(id, name, requires_confirmation)| PickupCompanyOption {
+            id,
+            name,
+            requires_confirmation,
+            addresses: by_company.remove(&id).unwrap_or_default(),
+        })
+        .collect())
 }
 
 pub async fn list_deliveries(pool: &PgPool, invoice_id: i32) -> Result<Vec<InvoiceDelivery>> {

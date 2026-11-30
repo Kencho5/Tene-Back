@@ -32,7 +32,6 @@ pub async fn build(config: &AppConfig) -> Result<Router> {
     let s3_client = config::load_s3_client().await?;
 
     services::contract_alert_service::spawn(pool.clone(), ses_client.clone());
-
     let state = AppState {
         db: pool,
         s3_client,

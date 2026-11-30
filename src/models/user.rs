@@ -8,6 +8,7 @@ pub enum UserRole {
     User,
     Admin,
     Operator,
+    Logistics,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]

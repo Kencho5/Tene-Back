@@ -68,7 +68,7 @@ const CONTRACT_SQL: &str = r#"
 "#;
 
 const TARIFF_SQL: &str = r#"
-    SELECT t.id, t.company_id, t.waste_type, t.price_per_kg, t.fixed_fee, t.effective_from,
+    SELECT t.id, t.company_id, t.waste_type, t.fixed_fee, t.effective_from,
         t.note, u.name AS created_by_name, t.created_at
     FROM company_tariffs t
     LEFT JOIN users u ON u.id = t.created_by
@@ -613,14 +613,13 @@ pub async fn create_tariff(
 ) -> Result<i32> {
     sqlx::query_scalar(
         r#"
-        INSERT INTO company_tariffs (company_id, waste_type, price_per_kg, fixed_fee, effective_from, note, created_by)
-        VALUES ($1, $2, $3, COALESCE($4, 0), $5, $6, $7)
+        INSERT INTO company_tariffs (company_id, waste_type, fixed_fee, effective_from, note, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id
         "#,
     )
     .bind(company_id)
     .bind(req.waste_type)
-    .bind(req.price_per_kg)
     .bind(req.fixed_fee)
     .bind(req.effective_from)
     .bind(&req.note)

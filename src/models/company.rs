@@ -214,7 +214,6 @@ pub struct CompanyTariff {
     pub id: i32,
     pub company_id: i32,
     pub waste_type: WasteType,
-    pub price_per_kg: Decimal,
     pub fixed_fee: Decimal,
     pub effective_from: NaiveDate,
     pub note: Option<String>,
@@ -308,8 +307,7 @@ pub struct ContractFileUploadResponse {
 #[derive(Debug, Deserialize)]
 pub struct CompanyTariffRequest {
     pub waste_type: WasteType,
-    pub price_per_kg: Decimal,
-    pub fixed_fee: Option<Decimal>,
+    pub fixed_fee: Decimal,
     pub effective_from: NaiveDate,
     pub note: Option<String>,
 }
@@ -325,7 +323,6 @@ pub struct CompanyPickup {
     pub waste_type: WasteType,
     pub quantity_kg: Decimal,
     pub tariff_id: Option<i32>,
-    pub unit_price: Option<Decimal>,
     pub fixed_fee: Decimal,
     pub amount: Decimal,
     pub amount_overridden: bool,
@@ -338,6 +335,50 @@ pub struct CompanyPickup {
     pub invoice_number: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    #[sqlx(skip)]
+    pub photos: Vec<PickupPhotoResponse>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct PickupPhoto {
+    pub id: i32,
+    pub pickup_id: i32,
+    pub photo_uuid: Uuid,
+    pub extension: String,
+    pub uploaded_by_name: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PickupPhotoResponse {
+    pub id: i32,
+    pub url: Option<String>,
+    pub uploaded_by_name: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PickupPhotoUploadRequest {
+    pub content_types: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PickupPhotoUploadUrl {
+    pub id: i32,
+    pub upload_url: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PickupPhotoUploadResponse {
+    pub photos: Vec<PickupPhotoUploadUrl>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PickupCompanyOption {
+    pub id: i32,
+    pub name: String,
+    pub requires_confirmation: bool,
+    pub addresses: Vec<CompanyAddress>,
 }
 
 #[derive(Debug, Deserialize)]

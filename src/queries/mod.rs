@@ -9,5 +9,6 @@ pub mod order_queries;
 pub mod phone_queries;
 pub mod products_queries;
 pub mod slider_queries;
+pub mod store_location_queries;
 pub mod task_queries;
 pub mod user_queries;

@@ -8,6 +8,7 @@ mod order;
 mod phone;
 mod products;
 mod slider;
+mod store_location;
 mod task;
 mod user;
 
@@ -21,5 +22,6 @@ pub use order::*;
 pub use phone::*;
 pub use products::*;
 pub use slider::*;
+pub use store_location::*;
 pub use task::*;
 pub use user::*;
