@@ -1,3 +1,4 @@
+use chrono::{Datelike, FixedOffset, NaiveDateTime, Timelike, Utc, Weekday};
 use serde::Deserialize;
 
 use crate::error::{AppError, Result};
@@ -27,20 +28,31 @@ pub async fn send_order_confirmation(
     api_key: &str,
     sender: &str,
     destination: &str,
-    order: &Order,
 ) -> Result<()> {
-    let amount = format!("{}.{:02}", order.amount / 100, order.amount % 100);
-    let delivery = match (order.delivery_type.as_str(), order.delivery_time.as_str()) {
-        ("pickup", _) => "თვითგატანა".to_string(),
-        (_, "same_day") => "მიწოდება იმავე დღეს".to_string(),
-        (_, "next_day") => "მიწოდება მომდევნო სამუშაო დღეს".to_string(),
-        _ => "მიწოდება".to_string(),
-    };
-    let content = format!(
-        "შეკვეთა #{} მიღებულია!\nთანხა: {amount} ₾\n{delivery}\nდეტალები გამოგზავნილია ელფოსტაზე. გმადლობთ!",
-        order.order_id
-    );
+    let tbilisi = FixedOffset::east_opt(4 * 3600).unwrap();
+    let now = Utc::now().with_timezone(&tbilisi).naive_local();
+    let content = order_confirmation_content(now);
     send_sms(api_key, sender, destination, &content).await
+}
+
+fn order_confirmation_content(now: NaiveDateTime) -> String {
+    const MORNING_END_MINUTE: u32 = 11 * 60;
+    const EVENING_START_MINUTE: u32 = 17 * 60 + 30;
+
+    let minute = now.hour() * 60 + now.minute();
+    let timing = if minute < MORNING_END_MINUTE {
+        "დღეს,"
+    } else if minute < EVENING_START_MINUTE {
+        "მომდევნო სამუშაო დღეს,"
+    } else if now.weekday() == Weekday::Sat {
+        "ორშაბათს, დღის პირველ ნახევარში"
+    } else {
+        "მომდევნო სამუშაო დღის პირველ ნახევარში"
+    };
+
+    format!(
+        "თქვენი შეკვეთა დადასტურებულია.\n\nამანათის სტატუსისა და მიწოდების ვადის შესახებ დამატებით ინფორმაციას მიიღებთ {timing} ოპერატორის მიერ შეკვეთის დამუშავების შემდეგ."
+    )
 }
 
 pub async fn send_order_shipped(
@@ -54,6 +66,14 @@ pub async fn send_order_shipped(
             "თქვენი შეკვეთა #{} გადაეცა საკურიერო კომპანიას და მოგეწოდებათ 1-2 სამუშაო დღეში",
             order.order_id
         ),
+        "shipped_location_same_day" => {
+            "თქვენი ამანათი გადაეცა საკურიერო კომპანია „ლოკაციას“. მიწოდება განხორციელდება დღეს, დღის ბოლომდე."
+                .to_string()
+        }
+        "shipped_location_next_day" => {
+            "თქვენი ამანათი გადაეცა საკურიერო კომპანია „ლოკაციას“. მიწოდება განხორციელდება მომდევნო სამუშაო დღეს."
+                .to_string()
+        }
         "shipped_same_day" => format!(
             "თქვენი შეკვეთა #{} გადაეცა საკურიერო კომპანიას და მოგეწოდებათ დღესვე",
             order.order_id
