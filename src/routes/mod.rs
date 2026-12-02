@@ -127,6 +127,10 @@ fn pickup_routes() -> Router<AppState> {
             put(company_pickups::generate_photo_urls),
         )
         .route(
+            "/admin/pickups/{id}/invoice/send",
+            post(company_pickups::send_deferred_invoice),
+        )
+        .route(
             "/admin/pickups/{id}/photos/{photo_id}",
             delete(company_pickups::delete_photo),
         )

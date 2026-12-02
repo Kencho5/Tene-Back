@@ -57,6 +57,20 @@ pub async fn get_object_url(
     Ok(presigned_request.uri().into())
 }
 
+pub async fn get_object_bytes(
+    client: &s3::Client,
+    bucket: &str,
+    key: &str,
+) -> Result<Option<Vec<u8>>, Box<dyn std::error::Error + Send + Sync>> {
+    let object = match client.get_object().bucket(bucket).key(key).send().await {
+        Ok(object) => object,
+        Err(e) if e.as_service_error().is_some_and(|s| s.is_no_such_key()) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let bytes = object.body.collect().await?;
+    Ok(Some(bytes.to_vec()))
+}
+
 pub async fn delete_single_object(
     client: &s3::Client,
     bucket: &str,

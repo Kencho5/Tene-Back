@@ -1,4 +1,4 @@
-use aws_sdk_sesv2::Client as SesClient;
+use aws_sdk_sesv2::{Client as SesClient, primitives::Blob};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 
 use crate::{
@@ -8,6 +8,12 @@ use crate::{
 
 const SENDER_EMAIL: &str = "Tene <support@tene.ge>";
 const OPERATOR_EMAIL: &str = "meeters@tene.ge";
+
+pub struct EmailAttachment {
+    pub file_name: String,
+    pub content_type: &'static str,
+    pub data: Vec<u8>,
+}
 
 pub async fn send_verification_email(
     ses_client: &SesClient,
@@ -35,6 +41,24 @@ pub async fn send_html_email(
     html: &str,
 ) -> Result<()> {
     send_email(ses_client, SENDER_EMAIL, recipients, subject, html).await
+}
+
+pub async fn send_html_email_with_attachments(
+    ses_client: &SesClient,
+    recipients: &[&str],
+    subject: &str,
+    html: &str,
+    attachments: Vec<EmailAttachment>,
+) -> Result<()> {
+    send_email_with_attachments(
+        ses_client,
+        SENDER_EMAIL,
+        recipients,
+        subject,
+        html,
+        attachments,
+    )
+    .await
 }
 
 pub async fn send_order_confirmation_email(
@@ -274,6 +298,31 @@ async fn send_email(
     subject: &str,
     html: &str,
 ) -> Result<()> {
+    send_email_with_attachments(ses_client, sender, recipients, subject, html, Vec::new()).await
+}
+
+async fn send_email_with_attachments(
+    ses_client: &SesClient,
+    sender: &str,
+    recipients: &[&str],
+    subject: &str,
+    html: &str,
+    attachments: Vec<EmailAttachment>,
+) -> Result<()> {
+    let attachments = attachments
+        .into_iter()
+        .map(|a| {
+            aws_sdk_sesv2::types::Attachment::builder()
+                .file_name(a.file_name)
+                .content_type(a.content_type)
+                .raw_content(Blob::new(a.data))
+                .build()
+                .map_err(|e| {
+                    AppError::InternalError(format!("დანართის აგება ვერ მოხერხდა: {}", e))
+                })
+        })
+        .collect::<Result<Vec<_>>>()?;
+
     let destination = aws_sdk_sesv2::types::Destination::builder()
         .set_to_addresses(Some(recipients.iter().map(|r| r.to_string()).collect()))
         .build();
@@ -297,6 +346,7 @@ async fn send_email(
     let message = aws_sdk_sesv2::types::Message::builder()
         .subject(subject)
         .body(body)
+        .set_attachments((!attachments.is_empty()).then_some(attachments))
         .build();
 
     let content = aws_sdk_sesv2::types::EmailContent::builder()

@@ -82,6 +82,24 @@ impl ContractStatus {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum ContractType {
+    #[default]
+    Standard,
+    Free,
+}
+
+impl ContractType {
+    pub fn label(&self) -> &'static str {
+        match self {
+            ContractType::Standard => "სტანდარტული ხელშეკრულება",
+            ContractType::Free => "უსასყიდლო ხელშეკრულება",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
 #[sqlx(type_name = "TEXT", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
@@ -188,6 +206,7 @@ pub struct CompanyContract {
     pub company_id: i32,
     pub company_name: String,
     pub contract_number: Option<String>,
+    pub contract_type: ContractType,
     pub start_date: NaiveDate,
     pub end_date: NaiveDate,
     pub terms: Option<String>,
@@ -280,6 +299,8 @@ pub struct CompanyContactRequest {
 #[derive(Debug, Deserialize)]
 pub struct CompanyContractRequest {
     pub contract_number: Option<String>,
+    #[serde(default)]
+    pub contract_type: ContractType,
     pub start_date: NaiveDate,
     pub end_date: NaiveDate,
     pub terms: Option<String>,
@@ -390,6 +411,8 @@ pub struct CompanyPickupRequest {
     pub quantity_kg: Decimal,
     pub amount: Option<Decimal>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub defer_invoice_email: bool,
 }
 
 #[derive(Debug, Deserialize)]

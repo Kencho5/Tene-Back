@@ -1,4 +1,5 @@
 pub mod company_invoice_service;
+pub mod company_storage;
 pub mod contract_alert_service;
 pub mod delivery_service;
 pub mod email_service;

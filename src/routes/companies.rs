@@ -21,18 +21,14 @@ use crate::{
         WasteTotal, WasteType,
     },
     queries::{company_pickup_queries, company_queries},
-    services::image_url_service::{delete_single_object, get_object_url, put_object_url},
+    services::{
+        company_storage::env_prefix,
+        image_url_service::{delete_single_object, get_object_url, put_object_url},
+    },
     utils::jwt::Claims,
 };
 
 const FILE_URL_TTL_SECS: u64 = 900;
-
-pub(super) fn env_prefix(state: &AppState) -> &'static str {
-    match state.environment {
-        crate::config::Environment::Staging => "companies-staging",
-        crate::config::Environment::Main => "companies-main",
-    }
-}
 
 fn contract_file_key(state: &AppState, contract: &CompanyContract) -> Option<String> {
     let uuid = contract.file_uuid?;
@@ -710,6 +706,7 @@ pub async fn export_companies(
             vec![
                 c.company_name.into(),
                 c.contract_number.into(),
+                c.contract_type.label().into(),
                 c.start_date.to_string().into(),
                 c.end_date.to_string().into(),
                 c.status.label().into(),
@@ -724,6 +721,7 @@ pub async fn export_companies(
             &[
                 "კომპანია",
                 "ნომერი",
+                "ტიპი",
                 "დაწყება",
                 "დასრულება",
                 "სტატუსი",

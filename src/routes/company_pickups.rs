@@ -23,12 +23,11 @@ use crate::{
     },
     services::{
         company_invoice_service::{self, PickupPricing},
+        company_storage::photo_key,
         image_url_service::{delete_single_object, get_object_url, put_object_url},
     },
     utils::jwt::Claims,
 };
-
-use super::companies::env_prefix;
 
 const PHOTO_URL_TTL_SECS: u64 = 900;
 const MAX_PHOTOS_PER_UPLOAD: usize = 10;
@@ -46,17 +45,6 @@ fn photo_ext(content_type: &str) -> Option<&'static str> {
         "image/heif" => Some("heif"),
         _ => None,
     }
-}
-
-fn photo_key(state: &AppState, company_id: i32, pickup_id: i32, uuid: Uuid, ext: &str) -> String {
-    format!(
-        "{}/{}/pickups/{}/{}.{}",
-        env_prefix(state),
-        company_id,
-        pickup_id,
-        uuid,
-        ext
-    )
 }
 
 async fn attach_photos(state: &AppState, pickups: &mut [CompanyPickup]) -> Result<()> {
@@ -233,8 +221,13 @@ pub async fn create_pickup(
     .await?;
 
     if !prepared.company.requires_confirmation {
-        let mut confirmed =
-            company_invoice_service::confirm_pickup(&state, id, claims.user_id).await?;
+        let mut confirmed = company_invoice_service::confirm_pickup(
+            &state,
+            id,
+            claims.user_id,
+            !payload.defer_invoice_email,
+        )
+        .await?;
         attach_photos(&state, std::slice::from_mut(&mut confirmed.pickup)).await?;
         return Ok((StatusCode::CREATED, Json(confirmed)));
     }
@@ -398,9 +391,30 @@ pub async fn confirm_pickup(
     Extension(claims): Extension<Claims>,
     Path(id): Path<i32>,
 ) -> Result<Json<PickupConfirmResponse>> {
-    let mut confirmed = company_invoice_service::confirm_pickup(&state, id, claims.user_id).await?;
+    let mut confirmed =
+        company_invoice_service::confirm_pickup(&state, id, claims.user_id, true).await?;
     attach_photos(&state, std::slice::from_mut(&mut confirmed.pickup)).await?;
     Ok(Json(confirmed))
+}
+
+pub async fn send_deferred_invoice(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(id): Path<i32>,
+) -> Result<Json<InvoiceDelivery>> {
+    let pickup = company_pickup_queries::find_pickup(&state.db, id)
+        .await?
+        .ok_or_else(pickup_not_found)?;
+    let invoice_id = pickup.invoice_id.ok_or_else(invoice_not_found)?;
+    if !company_pickup_queries::list_deliveries(&state.db, invoice_id)
+        .await?
+        .is_empty()
+    {
+        return Err(AppError::Conflict("ინვოისი უკვე გაგზავნილია".to_string()));
+    }
+    let delivery =
+        company_invoice_service::deliver_invoice(&state, invoice_id, Some(claims.user_id)).await?;
+    Ok(Json(delivery))
 }
 
 pub async fn search_invoices(

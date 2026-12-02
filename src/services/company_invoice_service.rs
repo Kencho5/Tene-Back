@@ -5,15 +5,24 @@ use sqlx::PgExecutor;
 use crate::{
     AppState,
     error::{AppError, Result},
-    models::{Company, InvoiceDelivery, PickupConfirmResponse, PickupStatus, WasteType},
+    models::{
+        Company, CompanyInvoice, InvoiceDelivery, PickupConfirmResponse, PickupStatus, WasteType,
+    },
     queries::{
         company_pickup_queries::{self, LockedPickup},
         company_queries,
     },
-    services::email_service::{format_money, html_escape, send_html_email},
+    services::{
+        company_storage::photo_key,
+        email_service::{
+            EmailAttachment, format_money, html_escape, send_html_email_with_attachments,
+        },
+        image_url_service::get_object_bytes,
+    },
 };
 
 const NO_RECIPIENTS: &str = "ინვოისის მიმღები ელფოსტა მონიშნული არ არის";
+const MAX_ATTACHMENTS_BYTES: usize = 15 * 1024 * 1024;
 
 pub struct PickupPricing {
     pub tariff_id: Option<i32>,
@@ -74,6 +83,7 @@ pub async fn confirm_pickup(
     state: &AppState,
     pickup_id: i32,
     confirmed_by: i32,
+    send_email: bool,
 ) -> Result<PickupConfirmResponse> {
     let mut tx = state.db.begin().await?;
 
@@ -123,12 +133,13 @@ pub async fn confirm_pickup(
 
     tx.commit().await?;
 
-    let delivery = match deliver_invoice(state, invoice_id, Some(confirmed_by)).await {
-        Ok(d) => Some(d),
-        Err(e) => {
-            tracing::error!("Invoice {} delivery failed: {}", invoice_number, e);
-            None
-        }
+    let delivery = if send_email {
+        deliver_invoice(state, invoice_id, Some(confirmed_by))
+            .await
+            .map_err(|e| tracing::error!("Invoice {} delivery failed: {}", invoice_number, e))
+            .ok()
+    } else {
+        None
     };
 
     let pickup = company_pickup_queries::find_pickup(&state.db, pickup_id)
@@ -169,7 +180,7 @@ pub async fn deliver_invoice(
 
     let to: Vec<&str> = recipients.iter().map(String::as_str).collect();
     let subject = format!("ინვოისი {} · Tene", invoice.invoice_number);
-    let error = send_html_email(&state.ses_client, &to, &subject, &html)
+    let error = send_invoice_email(state, &invoice, &to, &subject, &html)
         .await
         .err()
         .map(|e| e.to_string());
@@ -182,6 +193,104 @@ pub async fn deliver_invoice(
         sent_by,
     )
     .await
+}
+
+async fn send_invoice_email(
+    state: &AppState,
+    invoice: &CompanyInvoice,
+    to: &[&str],
+    subject: &str,
+    html: &str,
+) -> Result<()> {
+    let photos = pickup_photo_attachments(state, invoice).await?;
+    let mut batches = batch_attachments(photos).into_iter();
+
+    send_html_email_with_attachments(
+        &state.ses_client,
+        to,
+        subject,
+        html,
+        batches.next().unwrap_or_default(),
+    )
+    .await?;
+
+    for batch in batches {
+        let subject = format!("{} · ფოტოები", subject);
+        let html = format!(
+            "<p>ინვოისი {} — მიღება-ჩაბარების დამატებითი ფოტოები</p>",
+            html_escape(&invoice.invoice_number)
+        );
+        send_html_email_with_attachments(&state.ses_client, to, &subject, &html, batch).await?;
+    }
+    Ok(())
+}
+
+async fn pickup_photo_attachments(
+    state: &AppState,
+    invoice: &CompanyInvoice,
+) -> Result<Vec<EmailAttachment>> {
+    let photos =
+        company_pickup_queries::photos_for_pickups(&state.db, &[invoice.pickup_id]).await?;
+    let mut attachments = Vec::with_capacity(photos.len());
+    for photo in photos {
+        let key = photo_key(
+            state,
+            invoice.company_id,
+            photo.pickup_id,
+            photo.photo_uuid,
+            &photo.extension,
+        );
+        let data = get_object_bytes(&state.s3_client, &state.s3_bucket, &key)
+            .await
+            .map_err(|e| {
+                tracing::error!("Pickup photo download failed for {}: {}", key, e);
+                AppError::InternalError("ფოტოს ჩატვირთვა ვერ მოხერხდა".to_string())
+            })?;
+        let Some(data) = data else {
+            tracing::warn!("Pickup photo {} was never uploaded, skipping", key);
+            continue;
+        };
+        attachments.push(EmailAttachment {
+            file_name: format!(
+                "{}-{}.{}",
+                invoice.invoice_number,
+                attachments.len() + 1,
+                photo.extension
+            ),
+            content_type: photo_content_type(&photo.extension),
+            data,
+        });
+    }
+    Ok(attachments)
+}
+
+fn photo_content_type(extension: &str) -> &'static str {
+    match extension {
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        _ => "image/jpeg",
+    }
+}
+
+fn batch_attachments(attachments: Vec<EmailAttachment>) -> Vec<Vec<EmailAttachment>> {
+    let mut batches: Vec<Vec<EmailAttachment>> = Vec::new();
+    let mut batch_size = 0;
+    for attachment in attachments {
+        let size = attachment.data.len();
+        match batches.last_mut() {
+            Some(batch) if batch_size + size <= MAX_ATTACHMENTS_BYTES => {
+                batch_size += size;
+                batch.push(attachment);
+            }
+            _ => {
+                batch_size = size;
+                batches.push(vec![attachment]);
+            }
+        }
+    }
+    batches
 }
 
 fn format_date(date: NaiveDate) -> String {

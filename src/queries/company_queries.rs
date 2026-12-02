@@ -54,7 +54,7 @@ const SUMMARY_SQL: &str = r#"
 
 const CONTRACT_SQL: &str = r#"
     SELECT ct.id, ct.company_id, c.name AS company_name, ct.contract_number,
-        ct.start_date, ct.end_date, ct.terms, ct.file_uuid, ct.file_extension, ct.file_name,
+        ct.contract_type, ct.start_date, ct.end_date, ct.terms, ct.file_uuid, ct.file_extension, ct.file_name,
         CASE
             WHEN ct.end_date < CURRENT_DATE THEN 'expired'
             WHEN ct.start_date > CURRENT_DATE THEN 'upcoming'
@@ -450,13 +450,16 @@ pub async fn create_contract(
 ) -> Result<i32> {
     let id = sqlx::query_scalar(
         r#"
-        INSERT INTO company_contracts (company_id, contract_number, start_date, end_date, terms)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO company_contracts (
+            company_id, contract_number, contract_type, start_date, end_date, terms
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id
         "#,
     )
     .bind(company_id)
     .bind(&req.contract_number)
+    .bind(req.contract_type)
     .bind(req.start_date)
     .bind(req.end_date)
     .bind(&req.terms)
@@ -479,8 +482,9 @@ pub async fn update_contract(
             expiry_notified_at = CASE WHEN end_date <> $3 THEN NULL ELSE expiry_notified_at END,
             end_date           = $3,
             terms              = $4,
+            contract_type      = $5,
             updated_at         = NOW()
-        WHERE id = $5 AND company_id = $6
+        WHERE id = $6 AND company_id = $7
         RETURNING id
         "#,
     )
@@ -488,6 +492,7 @@ pub async fn update_contract(
     .bind(req.start_date)
     .bind(req.end_date)
     .bind(&req.terms)
+    .bind(req.contract_type)
     .bind(contract_id)
     .bind(company_id)
     .fetch_optional(pool)
