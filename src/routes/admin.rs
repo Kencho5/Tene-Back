@@ -1229,11 +1229,12 @@ async fn get_order_status(state: &AppState, id: i32) -> Result<String> {
 }
 
 async fn notify_if_shipped(state: &AppState, previous_status: Option<&str>, order: &Order) {
-    const SHIPPED_STATUSES: [&str; 7] = [
+    const SHIPPED_STATUSES: [&str; 8] = [
         "shipped",
         "shipped_location",
         "shipped_location_same_day",
         "shipped_location_next_day",
+        "shipped_location_rustavi_ponichala",
         "shipped_onway",
         "shipped_same_day",
         "shipped_one_hour",
