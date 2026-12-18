@@ -203,3 +203,100 @@ pub struct PartnerCreateOrderResponse {
     pub commission: Decimal,
     pub total: Decimal,
 }
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct PartnerApiKey {
+    pub id: i32,
+    pub partner_id: i32,
+    pub name: String,
+    pub key_prefix: String,
+    pub last_used_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PartnerApiKeyRequest {
+    pub name: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PartnerApiKeyCreated {
+    #[serde(flatten)]
+    pub key: PartnerApiKey,
+    pub secret: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PartnerFeedQuery {
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+    pub in_stock: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PartnerFeedVariant {
+    pub color: Option<String>,
+    pub stock: i32,
+    pub images: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PartnerFeedProduct {
+    pub id: String,
+    pub sku: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub brand: Option<String>,
+    pub warranty: Option<String>,
+    pub categories: Vec<String>,
+    pub specifications: serde_json::Value,
+    pub currency: &'static str,
+    pub retail_price: Decimal,
+    pub partner_price: Decimal,
+    pub stock: i32,
+    pub in_stock: bool,
+    pub images: Vec<String>,
+    pub variants: Vec<PartnerFeedVariant>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PartnerFeedResponse {
+    pub products: Vec<PartnerFeedProduct>,
+    pub total: i64,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PartnerApiOrderItem {
+    pub product_id: Option<String>,
+    pub sku: Option<String>,
+    pub name: String,
+    pub color: Option<String>,
+    pub quantity: i32,
+    pub sale_price: Decimal,
+    pub partner_price: Option<Decimal>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PartnerApiOrder {
+    pub order_id: String,
+    pub external_order_id: Option<String>,
+    pub status: String,
+    pub total: Decimal,
+    pub delivery_price: Decimal,
+    pub commission: Decimal,
+    pub items: Vec<PartnerApiOrderItem>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PartnerApiOrderSearchResponse {
+    pub orders: Vec<PartnerApiOrder>,
+    pub total: i64,
+    pub limit: i64,
+    pub offset: i64,
+}

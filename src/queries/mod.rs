@@ -6,6 +6,7 @@ pub mod company_pickup_queries;
 pub mod company_queries;
 pub mod email_queries;
 pub mod order_queries;
+pub mod partner_api_queries;
 pub mod partner_queries;
 pub mod phone_queries;
 pub mod products_queries;

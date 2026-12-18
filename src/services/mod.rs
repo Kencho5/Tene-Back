@@ -5,5 +5,6 @@ pub mod delivery_service;
 pub mod email_service;
 pub mod flitt_service;
 pub mod image_url_service;
+pub mod partner_api_service;
 pub mod partner_service;
 pub mod sms_service;

@@ -8,6 +8,7 @@ mod google_auth;
 mod health;
 mod login;
 pub(crate) mod orders;
+mod partner_api;
 mod partners;
 mod phone_numbers;
 mod products;
@@ -49,6 +50,7 @@ pub fn create_router() -> Router<AppState> {
         .merge(operator_routes())
         .merge(partner_routes())
         .merge(partner_admin_routes())
+        .merge(partner_api_routes())
 }
 
 fn partner_routes() -> Router<AppState> {
@@ -61,7 +63,32 @@ fn partner_routes() -> Router<AppState> {
         )
         .route("/partner/orders/{order_id}", get(partners::get_order))
         .route("/partner/payouts", get(partners::list_my_payouts))
+        .route(
+            "/partner/api-keys",
+            get(partners::list_my_api_keys).post(partners::create_my_api_key),
+        )
+        .route(
+            "/partner/api-keys/{key_id}",
+            delete(partners::revoke_my_api_key),
+        )
         .layer(middleware::from_fn(partner_middleware))
+}
+
+fn partner_api_routes() -> Router<AppState> {
+    Router::new()
+        .route("/partner-api/products", get(partner_api::list_products))
+        .route("/partner-api/products/{id}", get(partner_api::get_product))
+        .route("/partner-api/feed.json", get(partner_api::feed_json))
+        .route("/partner-api/feed.xml", get(partner_api::feed_xml))
+        .route("/partner-api/quote", post(partner_api::quote))
+        .route(
+            "/partner-api/orders",
+            get(partner_api::list_orders).post(partner_api::create_order),
+        )
+        .route(
+            "/partner-api/orders/{order_id}",
+            get(partner_api::get_order),
+        )
 }
 
 fn partner_admin_routes() -> Router<AppState> {
@@ -81,6 +108,14 @@ fn partner_admin_routes() -> Router<AppState> {
         .route(
             "/admin/partners/{id}/payouts/{payout_id}",
             delete(partners::delete_payout),
+        )
+        .route(
+            "/admin/partners/{id}/api-keys",
+            get(partners::list_api_keys).post(partners::create_api_key),
+        )
+        .route(
+            "/admin/partners/{id}/api-keys/{key_id}",
+            delete(partners::revoke_api_key),
         )
         .layer(middleware::from_fn(admin_middleware))
 }

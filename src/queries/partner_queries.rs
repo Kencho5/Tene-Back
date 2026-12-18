@@ -411,12 +411,16 @@ pub async fn get_partner_order(
     partner_id: i32,
     order_id: &str,
 ) -> Result<Option<Order>> {
-    let order =
-        sqlx::query_as::<_, Order>("SELECT * FROM orders WHERE partner_id = $1 AND order_id = $2")
-            .bind(partner_id)
-            .bind(order_id)
-            .fetch_optional(pool)
-            .await?;
+    let order = sqlx::query_as::<_, Order>(
+        "SELECT * FROM orders
+         WHERE partner_id = $1 AND (order_id = $2 OR external_order_id = $2)
+         ORDER BY order_id = $2 DESC
+         LIMIT 1",
+    )
+    .bind(partner_id)
+    .bind(order_id)
+    .fetch_optional(pool)
+    .await?;
 
     Ok(order)
 }

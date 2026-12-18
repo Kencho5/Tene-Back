@@ -7,7 +7,7 @@ use crate::{
         CartItem, CheckoutPaymentMethod, Order, OrderItemData, Partner, PartnerDeliveryRequest,
         PartnerOrderItemRequest, PartnerOrderRequest, PartnerQuoteLine, PartnerQuoteResponse,
     },
-    queries::{order_queries, partner_queries, user_queries},
+    queries::{order_queries, partner_queries, products_queries, user_queries},
     routes::orders::{build_cart_items, generate_order_id, send_order_notifications},
     services::delivery_service,
     utils::phone::normalize_phone,
@@ -66,10 +66,19 @@ pub async fn price_order(
 ) -> Result<PricedOrder> {
     validate_items(requested)?;
 
+    let codes: Vec<String> = requested.iter().map(|i| i.product_id.clone()).collect();
+    let products = products_queries::find_by_ids_or_skus(&state.db, &codes).await?;
+    let product_id = |code: &str| {
+        products
+            .get(code)
+            .map(|p| p.id.clone())
+            .unwrap_or_else(|| code.to_string())
+    };
+
     let cart: Vec<CartItem> = requested
         .iter()
         .map(|item| CartItem {
-            product_id: item.product_id.clone(),
+            product_id: product_id(&item.product_id),
             color: item.color.clone(),
             quantity: item.quantity,
             cable_config: item.cable_config.clone(),
@@ -109,7 +118,7 @@ pub async fn price_order(
         item.partner_price = Some(dealer_price);
 
         lines.push(PartnerQuoteLine {
-            product_id: request.product_id.clone(),
+            product_id: product_id(&request.product_id),
             product_name: item.product_name.clone(),
             color: item.color.clone(),
             quantity: item.quantity,

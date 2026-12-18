@@ -11,13 +11,14 @@ use crate::{
     AppState,
     error::{AppError, Result},
     models::{
-        Order, OrderResponse, PartnerCreateOrderResponse, PartnerOrderQuery, PartnerOrderRequest,
+        Order, OrderResponse, PartnerApiKey, PartnerApiKeyCreated, PartnerApiKeyRequest,
+        PartnerCreateOrderResponse, PartnerOrderQuery, PartnerOrderRequest,
         PartnerOrderSearchResponse, PartnerOverview, PartnerPayout, PartnerPayoutRequest,
         PartnerQuery, PartnerQuoteRequest, PartnerQuoteResponse, PartnerRequest,
         PartnerSearchResponse,
     },
-    queries::{order_queries, partner_queries},
-    services::partner_service,
+    queries::{order_queries, partner_api_queries, partner_queries},
+    services::{partner_api_service, partner_service},
     utils::{extractors::extract_user_id, jwt::Claims},
 };
 
@@ -229,6 +230,67 @@ pub async fn create_payout(
             .await?;
 
     Ok((StatusCode::CREATED, Json(payout)))
+}
+
+async fn revoke_key(state: &AppState, partner_id: i32, key_id: i32) -> Result<StatusCode> {
+    if partner_api_queries::revoke_api_key(&state.db, partner_id, key_id).await? == 0 {
+        return Err(AppError::NotFound("გასაღები ვერ მოიძებნა".to_string()));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn list_my_api_keys(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Vec<PartnerApiKey>>> {
+    let user_id = extract_user_id(&claims)?;
+    Ok(Json(
+        partner_api_queries::list_api_keys(&state.db, user_id).await?,
+    ))
+}
+
+pub async fn create_my_api_key(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(payload): Json<PartnerApiKeyRequest>,
+) -> Result<(StatusCode, Json<PartnerApiKeyCreated>)> {
+    let partner = partner_service::load_active_partner(&state, extract_user_id(&claims)?).await?;
+    let created = partner_api_service::create_key(&state, partner.user_id, &payload.name).await?;
+
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+pub async fn revoke_my_api_key(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(key_id): Path<i32>,
+) -> Result<StatusCode> {
+    revoke_key(&state, extract_user_id(&claims)?, key_id).await
+}
+
+pub async fn list_api_keys(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+) -> Result<Json<Vec<PartnerApiKey>>> {
+    Ok(Json(partner_api_queries::list_api_keys(&state.db, id).await?))
+}
+
+pub async fn create_api_key(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+    Json(payload): Json<PartnerApiKeyRequest>,
+) -> Result<(StatusCode, Json<PartnerApiKeyCreated>)> {
+    let created = partner_api_service::create_key(&state, id, &payload.name).await?;
+
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+pub async fn revoke_api_key(
+    State(state): State<AppState>,
+    Path((id, key_id)): Path<(i32, i32)>,
+) -> Result<StatusCode> {
+    revoke_key(&state, id, key_id).await
 }
 
 pub async fn delete_payout(
