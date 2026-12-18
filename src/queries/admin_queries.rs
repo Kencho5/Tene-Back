@@ -272,7 +272,7 @@ pub async fn search_users(pool: &PgPool, params: UserQuery) -> Result<UserSearch
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(|s| match s {
-                "user" | "admin" | "operator" => Ok(s.to_string()),
+                "user" | "admin" | "operator" | "logistics" | "partner" => Ok(s.to_string()),
                 other => Err(AppError::BadRequest(format!("არასწორი როლი: {}", other))),
             })
             .collect::<Result<Vec<_>>>()?;
@@ -448,6 +448,12 @@ pub async fn update_order(
         separated.push_bind_unseparated(gel_to_tetri(delivery_price)?);
     }
 
+    if let Some(commission) = req.partner_commission {
+        separated.push("partner_commission = CASE WHEN partner_id IS NULL THEN NULL ELSE ");
+        separated.push_bind_unseparated(gel_to_tetri(commission)?);
+        separated.push_unseparated(" END");
+    }
+
     separated.push("updated_at = NOW()");
 
     query_builder.push(" WHERE id = ");
@@ -572,6 +578,21 @@ fn push_order_filters(
         query_builder.push_bind(created_by);
     }
 
+    if let Some(partner_id) = params.partner_id {
+        query_builder.push(" AND partner_id = ");
+        query_builder.push_bind(partner_id);
+    }
+
+    match params.is_partner {
+        Some(true) => {
+            query_builder.push(" AND partner_id IS NOT NULL");
+        }
+        Some(false) => {
+            query_builder.push(" AND partner_id IS NULL");
+        }
+        None => {}
+    }
+
     if let Some(city) = params
         .city
         .as_deref()
@@ -679,6 +700,9 @@ pub async fn get_orders(pool: &PgPool, params: OrderQuery) -> Result<OrderSearch
     let creator_ids: Vec<i32> = orders.iter().filter_map(|o| o.created_by_user_id).collect();
     let creators = get_order_creators(pool, &creator_ids).await?;
 
+    let partner_ids: Vec<i32> = orders.iter().filter_map(|o| o.partner_id).collect();
+    let partners = crate::queries::partner_queries::get_order_partners(pool, &partner_ids).await?;
+
     let orders = orders
         .into_iter()
         .map(|order| {
@@ -686,11 +710,13 @@ pub async fn get_orders(pool: &PgPool, params: OrderQuery) -> Result<OrderSearch
             let created_by = order
                 .created_by_user_id
                 .and_then(|id| creators.get(&id).cloned());
+            let partner = order.partner_id.and_then(|id| partners.get(&id).cloned());
             crate::models::OrderResponse {
                 order,
                 items,
                 comment_images: Vec::new(),
                 created_by,
+                partner,
             }
         })
         .collect();

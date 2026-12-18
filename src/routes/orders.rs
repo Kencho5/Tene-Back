@@ -15,9 +15,10 @@ use crate::{
     AppState,
     error::{AppError, Result, SESSION_EXPIRED},
     models::{
-        CableVariant, CheckoutAnalyticsEvent, CheckoutPaymentMethod, CheckoutRequest,
+        CableVariant, CartItem, CheckoutAnalyticsEvent, CheckoutPaymentMethod, CheckoutRequest,
         CheckoutResponse, CommentImage, CommentImageUploadUrl, CommentImageUrlRequest,
         CommentImageUrlResponse, OrderCommentImage, OrderItemCombo, OrderItemData, OrderResponse,
+        UserRole,
     },
     routes::combo_offers,
     queries::{order_queries, phone_queries, products_queries, user_queries},
@@ -30,7 +31,7 @@ use crate::{
 const ORDER_ID_ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const ORDER_ID_LEN: usize = 8;
 
-fn generate_order_id() -> String {
+pub(crate) fn generate_order_id() -> String {
     let mut rng = rand::rng();
     (0..ORDER_ID_LEN)
         .map(|_| ORDER_ID_ALPHABET[rng.random_range(0..ORDER_ID_ALPHABET.len())] as char)
@@ -129,6 +130,12 @@ pub async fn checkout(
     OptionalClaims(claims): OptionalClaims,
     Json(mut payload): Json<CheckoutRequest>,
 ) -> Result<Json<CheckoutResponse>> {
+    if claims.as_ref().is_some_and(|c| c.role == UserRole::Partner) {
+        return Err(AppError::Forbidden(
+            "პარტნიორის შეკვეთა ფორმდება პარტნიორის კაბინეტიდან".to_string(),
+        ));
+    }
+
     let user_id = claims.as_ref().and_then(|c| extract_user_id(c).ok());
 
     validate_checkout_request(&payload)?;
@@ -245,7 +252,7 @@ pub async fn checkout(
     }))
 }
 
-async fn send_order_notifications(state: &AppState, order: &crate::models::Order) {
+pub(crate) async fn send_order_notifications(state: &AppState, order: &crate::models::Order) {
     send_order_sms(state, order).await;
     send_order_emails(state, order).await;
 }
@@ -377,14 +384,30 @@ async fn build_order_items(
     state: &AppState,
     payload: &CheckoutRequest,
 ) -> Result<(Vec<OrderItemData>, Decimal)> {
+    let mut order_items = build_cart_items(state, &payload.items).await?;
+
+    apply_combo_pricing(state, payload, &mut order_items).await?;
+
+    let subtotal = order_items
+        .iter()
+        .map(|item| item.price * Decimal::from(item.quantity))
+        .sum();
+
+    Ok((order_items, subtotal))
+}
+
+pub(crate) async fn build_cart_items(
+    state: &AppState,
+    items: &[CartItem],
+) -> Result<Vec<OrderItemData>> {
     let mut demand: HashMap<(&str, Option<&str>), i32> = HashMap::new();
-    for item in &payload.items {
+    for item in items {
         *demand
             .entry((item.product_id.as_str(), item.color.as_deref()))
             .or_insert(0) += item.quantity;
     }
 
-    let requested_ids: Vec<String> = payload.items.iter().map(|i| i.product_id.clone()).collect();
+    let requested_ids: Vec<String> = items.iter().map(|i| i.product_id.clone()).collect();
     let all_products = products_queries::find_by_ids(&state.db, &requested_ids).await?;
     let all_images =
         products_queries::find_images_by_product_ids(&state.db, &requested_ids).await?;
@@ -396,10 +419,9 @@ async fn build_order_items(
     let cable_variants =
         products_queries::find_cable_variants_by_type_ids(&state.db, &cable_type_ids).await?;
 
-    let mut subtotal = Decimal::ZERO;
-    let mut order_items = Vec::with_capacity(payload.items.len());
+    let mut order_items = Vec::with_capacity(items.len());
 
-    for item in &payload.items {
+    for item in items {
         let product = all_products.get(&item.product_id).ok_or_else(|| {
             AppError::NotFound(format!("პროდუქტი {} ვერ მოიძებნა", item.product_id))
         })?;
@@ -492,16 +514,11 @@ async fn build_order_items(
             image: serde_json::to_value(image)?,
             cable_config: cable_config_json,
             combo: None,
+            partner_price: None,
         });
     }
 
-    apply_combo_pricing(state, payload, &mut order_items).await?;
-
-    for item in &order_items {
-        subtotal += item.price * Decimal::from(item.quantity);
-    }
-
-    Ok((order_items, subtotal))
+    Ok(order_items)
 }
 
 async fn apply_combo_pricing(
@@ -573,7 +590,7 @@ async fn apply_combo_pricing(
     Ok(())
 }
 
-fn item_price(
+pub(crate) fn item_price(
     base_price: Decimal,
     discounted_price: Option<Decimal>,
     variant: Option<&CableVariant>,
@@ -702,6 +719,7 @@ pub async fn get_order(
         items,
         comment_images,
         created_by: None,
+        partner: None,
     }))
 }
 
@@ -761,6 +779,7 @@ pub async fn get_orders(
                 items,
                 comment_images,
                 created_by: None,
+                partner: None,
             }
         })
         .collect();

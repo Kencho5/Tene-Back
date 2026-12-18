@@ -7,7 +7,8 @@ mod company_pickups;
 mod google_auth;
 mod health;
 mod login;
-mod orders;
+pub(crate) mod orders;
+mod partners;
 mod phone_numbers;
 mod products;
 mod register;
@@ -24,7 +25,10 @@ use axum::{
 
 use crate::{
     AppState,
-    middleware::{admin_middleware, auth_middleware, logistics_middleware, operator_middleware},
+    middleware::{
+        admin_middleware, auth_middleware, logistics_middleware, operator_middleware,
+        partner_middleware,
+    },
 };
 
 pub fn create_router() -> Router<AppState> {
@@ -43,6 +47,42 @@ pub fn create_router() -> Router<AppState> {
         .merge(company_routes())
         .merge(pickup_routes())
         .merge(operator_routes())
+        .merge(partner_routes())
+        .merge(partner_admin_routes())
+}
+
+fn partner_routes() -> Router<AppState> {
+    Router::new()
+        .route("/partner/me", get(partners::get_me))
+        .route("/partner/quote", post(partners::quote))
+        .route(
+            "/partner/orders",
+            get(partners::list_orders).post(partners::create_order),
+        )
+        .route("/partner/orders/{order_id}", get(partners::get_order))
+        .route("/partner/payouts", get(partners::list_my_payouts))
+        .layer(middleware::from_fn(partner_middleware))
+}
+
+fn partner_admin_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/admin/partners",
+            get(partners::search_partners).post(partners::create_partner),
+        )
+        .route(
+            "/admin/partners/{id}",
+            get(partners::get_partner).put(partners::update_partner),
+        )
+        .route(
+            "/admin/partners/{id}/payouts",
+            get(partners::list_payouts).post(partners::create_payout),
+        )
+        .route(
+            "/admin/partners/{id}/payouts/{payout_id}",
+            delete(partners::delete_payout),
+        )
+        .layer(middleware::from_fn(admin_middleware))
 }
 
 fn company_routes() -> Router<AppState> {

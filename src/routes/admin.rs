@@ -12,7 +12,10 @@ use crate::{
     AppState,
     error::{AppError, Result},
     models::*,
-    queries::{admin_queries, category_queries, order_queries, products_queries, user_queries},
+    queries::{
+        admin_queries, category_queries, order_queries, partner_queries, products_queries,
+        user_queries,
+    },
     services::{
         flitt_service,
         image_url_service::{delete_objects_by_prefix, delete_single_object, put_object_url},
@@ -1549,6 +1552,7 @@ async fn prepare_admin_order(
                 .as_ref()
                 .map(|c| serde_json::json!({ "watts": c.watts, "length_cm": c.length_cm })),
             combo: None,
+            partner_price: None,
         });
     }
 
@@ -1589,11 +1593,19 @@ async fn build_order_response(state: &AppState, order: Order) -> Result<OrderRes
         None => None,
     };
 
+    let partner = match order.partner_id {
+        Some(partner_id) => partner_queries::get_order_partners(&state.db, &[partner_id])
+            .await?
+            .remove(&partner_id),
+        None => None,
+    };
+
     Ok(OrderResponse {
         order,
         items,
         comment_images,
         created_by,
+        partner,
     })
 }
 
@@ -1695,6 +1707,7 @@ pub async fn create_order(
             name: claims.name,
             email: claims.email,
         }),
+        partner: None,
     }))
 }
 

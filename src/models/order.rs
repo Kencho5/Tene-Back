@@ -120,6 +120,9 @@ pub struct Order {
     pub is_product_exchange: bool,
     pub is_fina_cleared: bool,
     pub is_payment_received: bool,
+    pub partner_id: Option<i32>,
+    pub partner_commission: Option<i32>,
+    pub external_order_id: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -142,6 +145,8 @@ pub struct OrderItem {
     pub combo_title: Option<String>,
     pub combo_group: Option<String>,
     pub regular_price: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partner_price: Option<Decimal>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -169,6 +174,8 @@ pub struct OrderResponse {
     pub comment_images: Vec<CommentImage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_by: Option<OrderCreator>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partner: Option<OrderPartner>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -176,6 +183,15 @@ pub struct OrderCreator {
     pub id: i32,
     pub name: String,
     pub email: String,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct OrderPartner {
+    pub id: i32,
+    pub company_name: String,
+    pub name: String,
+    pub email: String,
+    pub phone_number: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -218,6 +234,42 @@ pub enum CustomerInfo {
         organization_name: String,
         organization_code: String,
     },
+}
+
+pub struct CustomerColumns<'a> {
+    pub customer_type: &'static str,
+    pub customer_name: Option<&'a str>,
+    pub customer_surname: Option<&'a str>,
+    pub organization_type: Option<&'a str>,
+    pub organization_name: Option<&'a str>,
+    pub organization_code: Option<&'a str>,
+}
+
+impl CustomerInfo {
+    pub fn columns(&self) -> CustomerColumns<'_> {
+        match self {
+            CustomerInfo::Individual { name, surname } => CustomerColumns {
+                customer_type: "individual",
+                customer_name: Some(name),
+                customer_surname: Some(surname),
+                organization_type: None,
+                organization_name: None,
+                organization_code: None,
+            },
+            CustomerInfo::Company {
+                organization_type,
+                organization_name,
+                organization_code,
+            } => CustomerColumns {
+                customer_type: "company",
+                customer_name: None,
+                customer_surname: None,
+                organization_type: Some(organization_type),
+                organization_name: Some(organization_name),
+                organization_code: Some(organization_code),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -283,6 +335,7 @@ pub struct OrderItemData {
     pub image: serde_json::Value,
     pub cable_config: Option<serde_json::Value>,
     pub combo: Option<OrderItemCombo>,
+    pub partner_price: Option<Decimal>,
 }
 
 pub struct OrderItemCombo {
@@ -508,6 +561,8 @@ pub struct OrderUpdateRequest {
     pub is_installment_sale: Option<bool>,
     #[serde(default)]
     pub is_product_exchange: Option<bool>,
+    #[serde(default)]
+    pub partner_commission: Option<Decimal>,
 }
 
 #[derive(Debug, Deserialize)]

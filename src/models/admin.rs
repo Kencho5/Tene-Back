@@ -177,6 +177,8 @@ pub struct OrderQuery {
     pub status: Option<String>,
     pub source: Option<crate::models::OrderSource>,
     pub created_by_user_id: Option<i32>,
+    pub partner_id: Option<i32>,
+    pub is_partner: Option<bool>,
     pub payment_method: Option<String>,
     pub delivery_type: Option<String>,
     pub fulfillment_method: Option<String>,
