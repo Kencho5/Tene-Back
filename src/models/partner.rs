@@ -1,8 +1,11 @@
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use crate::models::{CableConfig, CustomerInfo, OrderResponse};
+use crate::models::{
+    CableConfig, CustomerInfo, OrderResponse, products::deserialize_string_vec,
+};
 
 pub const COMMISSION_EARNED_STATUSES: [&str; 2] = ["delivered", "finance_cleared"];
 
@@ -227,11 +230,75 @@ pub struct PartnerApiKeyCreated {
     pub secret: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PartnerFeedSort {
+    Newest,
+    PriceAsc,
+    PriceDesc,
+    Name,
+}
+
+#[derive(Debug, Default, Deserialize)]
 pub struct PartnerFeedQuery {
+    pub search: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_string_vec")]
+    pub ids: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_string_vec")]
+    pub category: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_string_vec")]
+    pub brand: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_string_vec")]
+    pub color: Vec<String>,
+    pub price_from: Option<Decimal>,
+    pub price_to: Option<Decimal>,
+    pub in_stock: Option<bool>,
+    pub on_sale: Option<bool>,
+    pub sort_by: Option<PartnerFeedSort>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
-    pub in_stock: Option<bool>,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct PartnerApiCategory {
+    pub id: i32,
+    pub parent_id: Option<i32>,
+    pub name: String,
+    pub slug: String,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct PartnerApiBrand {
+    pub id: i32,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, sqlx::FromRow)]
+pub struct PartnerPriceOverride {
+    pub custom_discount_percent: Option<Decimal>,
+    pub custom_price: Option<Decimal>,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct PartnerProductDiscount {
+    pub product_id: String,
+    pub product_name: String,
+    pub sku: String,
+    pub cable_type_id: Option<i32>,
+    pub image_uuid: Option<Uuid>,
+    pub image_extension: Option<String>,
+    pub retail_price: Decimal,
+    pub discount_percent: Option<Decimal>,
+    pub discounted_price: Option<Decimal>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PartnerProductDiscountRequest {
+    #[serde(default)]
+    pub discount_percent: Option<Decimal>,
+    #[serde(default)]
+    pub discounted_price: Option<Decimal>,
 }
 
 #[derive(Debug, Serialize)]

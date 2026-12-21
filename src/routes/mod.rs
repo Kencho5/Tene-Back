@@ -56,6 +56,10 @@ pub fn create_router() -> Router<AppState> {
 fn partner_routes() -> Router<AppState> {
     Router::new()
         .route("/partner/me", get(partners::get_me))
+        .route(
+            "/partner/product-discounts",
+            get(partners::list_my_product_discounts),
+        )
         .route("/partner/quote", post(partners::quote))
         .route(
             "/partner/orders",
@@ -78,6 +82,8 @@ fn partner_api_routes() -> Router<AppState> {
     Router::new()
         .route("/partner-api/products", get(partner_api::list_products))
         .route("/partner-api/products/{id}", get(partner_api::get_product))
+        .route("/partner-api/categories", get(partner_api::list_categories))
+        .route("/partner-api/brands", get(partner_api::list_brands))
         .route("/partner-api/feed.json", get(partner_api::feed_json))
         .route("/partner-api/feed.xml", get(partner_api::feed_xml))
         .route("/partner-api/quote", post(partner_api::quote))
@@ -100,6 +106,14 @@ fn partner_admin_routes() -> Router<AppState> {
         .route(
             "/admin/partners/{id}",
             get(partners::get_partner).put(partners::update_partner),
+        )
+        .route(
+            "/admin/partners/{id}/product-discounts",
+            get(partners::list_product_discounts),
+        )
+        .route(
+            "/admin/partners/{id}/product-discounts/{product_id}",
+            put(partners::set_product_discount).delete(partners::delete_product_discount),
         )
         .route(
             "/admin/partners/{id}/payouts",

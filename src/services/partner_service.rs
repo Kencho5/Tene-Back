@@ -5,10 +5,11 @@ use crate::{
     error::{AppError, Result},
     models::{
         CartItem, CheckoutPaymentMethod, Order, OrderItemData, Partner, PartnerDeliveryRequest,
-        PartnerOrderItemRequest, PartnerOrderRequest, PartnerQuoteLine, PartnerQuoteResponse,
+        PartnerOrderItemRequest, PartnerOrderRequest, PartnerPriceOverride,
+        PartnerProductDiscountRequest, PartnerQuoteLine, PartnerQuoteResponse,
     },
     queries::{order_queries, partner_queries, products_queries, user_queries},
-    routes::orders::{build_cart_items, generate_order_id, send_order_notifications},
+    routes::orders::{build_cart_items, generate_order_id, item_price, send_order_notifications},
     services::delivery_service,
     utils::phone::normalize_phone,
 };
@@ -20,8 +21,72 @@ pub struct PricedOrder {
     pub quote: PartnerQuoteResponse,
 }
 
-pub fn partner_price(retail_price: Decimal, discount_percent: Decimal) -> Decimal {
+pub fn partner_price(
+    retail_price: Decimal,
+    global_discount_percent: Decimal,
+    price_override: &PartnerPriceOverride,
+) -> Decimal {
+    if let Some(price) = price_override.custom_price {
+        return price.min(retail_price);
+    }
+    let discount_percent = price_override
+        .custom_discount_percent
+        .unwrap_or(global_discount_percent);
     (retail_price * (Decimal::ONE_HUNDRED - discount_percent) / Decimal::ONE_HUNDRED).round_dp(2)
+}
+
+pub async fn set_product_discount(
+    state: &AppState,
+    partner_id: i32,
+    product_id: &str,
+    req: &PartnerProductDiscountRequest,
+) -> Result<()> {
+    partner_queries::find_partner(&state.db, partner_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("პარტნიორი ვერ მოიძებნა".to_string()))?;
+    let product = products_queries::find_by_id(&state.db, product_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("პროდუქტი ვერ მოიძებნა".to_string()))?;
+
+    let discount_percent = req.discount_percent.map(|d| d.round_dp(2));
+    let discounted_price = req.discounted_price.map(|p| p.round_dp(2));
+
+    match (discount_percent, discounted_price) {
+        (Some(discount), None) => {
+            if discount < Decimal::ZERO || discount >= Decimal::ONE_HUNDRED {
+                return Err(AppError::BadRequest(
+                    "ფასდაკლება უნდა იყოს 0-დან 100%-მდე".to_string(),
+                ));
+            }
+        }
+        (None, Some(price)) => {
+            if product.cable_type_id.is_some() {
+                return Err(AppError::BadRequest(
+                    "კაბელისთვის შესაძლებელია მხოლოდ პროცენტული ფასდაკლება".to_string(),
+                ));
+            }
+            let retail_price = item_price(product.price, product.discounted_price, None);
+            if price <= Decimal::ZERO || price > retail_price {
+                return Err(AppError::BadRequest(format!(
+                    "ფასი უნდა იყოს 0-ზე მეტი და არაუმეტეს საცალო ფასისა ({retail_price} ₾)"
+                )));
+            }
+        }
+        _ => {
+            return Err(AppError::BadRequest(
+                "მიუთითეთ ან ფასდაკლების პროცენტი, ან ფასი".to_string(),
+            ));
+        }
+    }
+
+    partner_queries::upsert_product_discount(
+        &state.db,
+        partner_id,
+        product_id,
+        discount_percent,
+        discounted_price,
+    )
+    .await
 }
 
 pub async fn load_active_partner(state: &AppState, user_id: i32) -> Result<Partner> {
@@ -86,6 +151,11 @@ pub async fn price_order(
         })
         .collect();
 
+    let cart_ids: Vec<String> = cart.iter().map(|i| i.product_id.clone()).collect();
+    let overrides =
+        partner_queries::find_price_overrides(&state.db, partner.user_id, &cart_ids).await?;
+    let no_override = PartnerPriceOverride::default();
+
     let mut items = build_cart_items(state, &cart).await?;
     let mut lines = Vec::with_capacity(items.len());
     let mut subtotal = Decimal::ZERO;
@@ -94,7 +164,12 @@ pub async fn price_order(
 
     for (item, request) in items.iter_mut().zip(requested) {
         let retail_price = item.price;
-        let dealer_price = partner_price(retail_price, partner.discount_percent);
+        let price_override = item
+            .product_id
+            .as_ref()
+            .and_then(|id| overrides.get(id))
+            .unwrap_or(&no_override);
+        let dealer_price = partner_price(retail_price, partner.discount_percent, price_override);
         let sale_price = request
             .sale_price
             .map(|p| p.round_dp(2))

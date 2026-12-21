@@ -9,11 +9,11 @@ use crate::{
     AppState,
     error::{AppError, Result},
     models::{
-        Order, Partner, PartnerApiOrder, PartnerApiOrderSearchResponse, PartnerFeedProduct,
-        PartnerFeedQuery, PartnerFeedResponse, PartnerOrderQuery, PartnerOrderRequest,
-        PartnerQuoteRequest, PartnerQuoteResponse,
+        Order, Partner, PartnerApiBrand, PartnerApiCategory, PartnerApiOrder,
+        PartnerApiOrderSearchResponse, PartnerFeedProduct, PartnerFeedQuery, PartnerFeedResponse,
+        PartnerOrderQuery, PartnerOrderRequest, PartnerQuoteRequest, PartnerQuoteResponse,
     },
-    queries::partner_queries,
+    queries::{partner_api_queries, partner_queries},
     services::{partner_api_service, partner_service},
     utils::extractors::PartnerApiAuth,
 };
@@ -61,6 +61,20 @@ pub async fn get_product(
     Ok(Json(
         partner_api_service::find_feed_product(&state, &partner, &id).await?,
     ))
+}
+
+pub async fn list_categories(
+    State(state): State<AppState>,
+    PartnerApiAuth(_): PartnerApiAuth,
+) -> Result<Json<Vec<PartnerApiCategory>>> {
+    Ok(Json(partner_api_queries::list_categories(&state.db).await?))
+}
+
+pub async fn list_brands(
+    State(state): State<AppState>,
+    PartnerApiAuth(_): PartnerApiAuth,
+) -> Result<Json<Vec<PartnerApiBrand>>> {
+    Ok(Json(partner_api_queries::list_brands(&state.db).await?))
 }
 
 pub async fn feed_json(

@@ -2,7 +2,11 @@ use sqlx::{PgPool, Postgres, QueryBuilder};
 
 use crate::{
     error::{AppError, Result},
-    models::{Partner, PartnerApiKey, PartnerFeedQuery, Product},
+    models::{
+        Partner, PartnerApiBrand, PartnerApiCategory, PartnerApiKey, PartnerFeedQuery,
+        PartnerFeedSort, PartnerPriceOverride, Product,
+    },
+    queries::{partner_queries::RETAIL_PRICE_SQL, products_queries::escape_like},
 };
 
 const MAX_ACTIVE_KEYS: i64 = 10;
@@ -14,6 +18,8 @@ const KEY_COLUMNS: &str =
 pub struct FeedRow {
     #[sqlx(flatten)]
     pub product: Product,
+    #[sqlx(flatten)]
+    pub price_override: PartnerPriceOverride,
     pub categories: Vec<String>,
     pub total_count: i64,
 }
@@ -104,14 +110,48 @@ pub async fn find_partner_by_key_hash(pool: &PgPool, key_hash: &str) -> Result<O
     Ok(partner)
 }
 
+pub async fn list_categories(pool: &PgPool) -> Result<Vec<PartnerApiCategory>> {
+    let categories = sqlx::query_as::<_, PartnerApiCategory>(
+        "SELECT id, parent_id, name, slug FROM categories
+         WHERE enabled
+         ORDER BY parent_id NULLS FIRST, display_order, name",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(categories)
+}
+
+pub async fn list_brands(pool: &PgPool) -> Result<Vec<PartnerApiBrand>> {
+    let brands = sqlx::query_as::<_, PartnerApiBrand>(
+        "SELECT b.id, b.name FROM brands b
+         WHERE EXISTS (
+             SELECT 1 FROM products p
+             WHERE p.brand_id = b.id AND p.enabled AND p.cable_type_id IS NULL
+         )
+         ORDER BY b.name",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(brands)
+}
+
 pub async fn feed_products(
     pool: &PgPool,
+    partner_id: i32,
     params: &PartnerFeedQuery,
-    product_id: Option<&str>,
     page: Option<(i64, i64)>,
 ) -> Result<Vec<FeedRow>> {
+    let search = params
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
     let mut builder = QueryBuilder::<Postgres>::new(
         "SELECT p.*, b.name AS brand_name, COUNT(*) OVER() AS total_count,
+            d.discount_percent AS custom_discount_percent, d.discounted_price AS custom_price,
             COALESCE((
                 SELECT array_agg(c.name ORDER BY c.display_order, c.name)
                 FROM product_categories pc
@@ -120,22 +160,128 @@ pub async fn feed_products(
             ), '{}') AS categories
          FROM products p
          LEFT JOIN brands b ON b.id = p.brand_id
-         WHERE p.enabled AND p.cable_type_id IS NULL",
+         LEFT JOIN partner_product_discounts d ON d.product_id = p.id AND d.partner_id = ",
     );
+    builder.push_bind(partner_id);
+    builder.push(" WHERE p.enabled AND p.cable_type_id IS NULL");
 
-    if let Some(id) = product_id {
-        builder.push(" AND (p.id = ");
-        builder.push_bind(id.to_string());
-        builder.push(" OR p.sku = ");
-        builder.push_bind(id.to_string());
+    if !params.ids.is_empty() {
+        builder.push(" AND (p.id = ANY(");
+        builder.push_bind(&params.ids);
+        builder.push(") OR p.sku = ANY(");
+        builder.push_bind(&params.ids);
+        builder.push("))");
+    }
+
+    if let Some(search) = search {
+        let pattern = format!("%{}%", escape_like(search));
+        builder.push(" AND (p.name ILIKE ");
+        builder.push_bind(pattern.clone());
+        builder.push(" OR p.description ILIKE ");
+        builder.push_bind(pattern.clone());
+        builder.push(" OR p.sku ILIKE ");
+        builder.push_bind(pattern.clone());
+        builder.push(" OR b.name ILIKE ");
+        builder.push_bind(pattern);
+        builder.push(" OR p.name % ");
+        builder.push_bind(search);
         builder.push(")");
     }
 
-    if params.in_stock == Some(true) {
-        builder.push(" AND p.quantity > 0");
+    if !params.category.is_empty() {
+        builder.push(
+            " AND EXISTS (
+                SELECT 1 FROM product_categories pc
+                WHERE pc.product_id = p.id AND pc.category_id IN (
+                    WITH RECURSIVE ct(id) AS (
+                        SELECT id FROM categories WHERE id::TEXT = ANY(",
+        );
+        builder.push_bind(&params.category);
+        builder.push(") OR slug = ANY(");
+        builder.push_bind(&params.category);
+        builder.push(
+            ")
+                        UNION
+                        SELECT c.id FROM categories c JOIN ct ON c.parent_id = ct.id
+                    )
+                    SELECT id FROM ct
+                )
+            )",
+        );
     }
 
-    builder.push(" ORDER BY p.created_at, p.id");
+    if !params.brand.is_empty() {
+        let names: Vec<String> = params.brand.iter().map(|b| b.to_lowercase()).collect();
+        builder.push(" AND (b.id::TEXT = ANY(");
+        builder.push_bind(&params.brand);
+        builder.push(") OR LOWER(b.name) = ANY(");
+        builder.push_bind(names);
+        builder.push("))");
+    }
+
+    if !params.color.is_empty() {
+        builder.push(
+            " AND EXISTS (
+                SELECT 1 FROM product_images pi
+                WHERE pi.product_id = p.id AND pi.color = ANY(",
+        );
+        builder.push_bind(&params.color);
+        builder.push("))");
+    }
+
+    if let Some(price_from) = params.price_from {
+        builder.push(format!(" AND {RETAIL_PRICE_SQL} >= "));
+        builder.push_bind(price_from);
+    }
+    if let Some(price_to) = params.price_to {
+        builder.push(format!(" AND {RETAIL_PRICE_SQL} <= "));
+        builder.push_bind(price_to);
+    }
+
+    match params.in_stock {
+        Some(true) => {
+            builder.push(" AND p.quantity > 0");
+        }
+        Some(false) => {
+            builder.push(" AND p.quantity <= 0");
+        }
+        None => {}
+    }
+
+    match params.on_sale {
+        Some(true) => {
+            builder.push(" AND p.discounted_price < p.price");
+        }
+        Some(false) => {
+            builder.push(" AND (p.discounted_price < p.price) IS NOT TRUE");
+        }
+        None => {}
+    }
+
+    builder.push(" ORDER BY ");
+    match (params.sort_by, search) {
+        (Some(PartnerFeedSort::Newest), _) => {
+            builder.push("p.created_at DESC, ");
+        }
+        (Some(PartnerFeedSort::PriceAsc), _) => {
+            builder.push(format!("{RETAIL_PRICE_SQL}, "));
+        }
+        (Some(PartnerFeedSort::PriceDesc), _) => {
+            builder.push(format!("{RETAIL_PRICE_SQL} DESC, "));
+        }
+        (Some(PartnerFeedSort::Name), _) => {
+            builder.push("p.name, ");
+        }
+        (None, Some(search)) => {
+            builder.push("similarity(p.name, ");
+            builder.push_bind(search);
+            builder.push(") DESC, ");
+        }
+        (None, None) => {
+            builder.push("p.created_at, ");
+        }
+    }
+    builder.push("p.id");
 
     if let Some((limit, offset)) = page {
         builder.push(" LIMIT ");

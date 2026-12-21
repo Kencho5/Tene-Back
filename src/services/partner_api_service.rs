@@ -140,7 +140,7 @@ fn to_feed_product(
         stock: product.quantity,
         in_stock: product.quantity > 0,
         images: images.iter().map(|img| image_url(state, img)).collect(),
-        partner_price: partner_price(retail_price, partner.discount_percent),
+        partner_price: partner_price(retail_price, partner.discount_percent, &row.price_override),
         retail_price,
         currency: CURRENCY,
         categories: row.categories,
@@ -170,8 +170,8 @@ pub async fn build_feed(
 
     let rows = partner_api_queries::feed_products(
         &state.db,
+        partner.user_id,
         params,
-        None,
         paginate.then_some((limit, offset)),
     )
     .await?;
@@ -196,12 +196,11 @@ pub async fn find_feed_product(
     product_id: &str,
 ) -> Result<PartnerFeedProduct> {
     let params = PartnerFeedQuery {
-        limit: None,
-        offset: None,
-        in_stock: None,
+        ids: vec![product_id.to_string()],
+        ..Default::default()
     };
     let rows =
-        partner_api_queries::feed_products(&state.db, &params, Some(product_id), Some((1, 0)))
+        partner_api_queries::feed_products(&state.db, partner.user_id, &params, Some((1, 0)))
             .await?;
 
     with_images(state, partner, rows)

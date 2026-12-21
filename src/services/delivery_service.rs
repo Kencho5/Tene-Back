@@ -3,13 +3,23 @@ use rust_decimal::{Decimal, dec};
 use crate::error::{AppError, Result};
 
 const TBILISI: &str = "tbilisi";
-const HIGH_MOUNTAIN_CITIES: &[&str] =
-    &["svaneti", "racha", "khevsureti", "tusheti", "zemo-acshara"];
+const HIGH_MOUNTAIN_CITIES: &[&str] = &[
+    "svaneti",
+    "racha",
+    "khevsureti",
+    "tusheti",
+    "zemo-acshara",
+    "mestia",
+    "oni",
+    "ambrolauri",
+    "khulo",
+    "shuakhevi",
+];
 
 const TBILISI_EXPRESS_NEAR: Decimal = dec!(15);
 const TBILISI_EXPRESS_FAR: Decimal = dec!(25);
 const TBILISI_STANDARD: Decimal = dec!(6);
-const HIGH_MOUNTAIN: Decimal = dec!(8);
+const HIGH_MOUNTAIN: Decimal = dec!(13.5);
 const STANDARD: Decimal = dec!(6);
 
 /// Tbilisi express (same-day) price for a given district group (region).

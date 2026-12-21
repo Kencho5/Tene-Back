@@ -14,8 +14,8 @@ use crate::{
         Order, OrderResponse, PartnerApiKey, PartnerApiKeyCreated, PartnerApiKeyRequest,
         PartnerCreateOrderResponse, PartnerOrderQuery, PartnerOrderRequest,
         PartnerOrderSearchResponse, PartnerOverview, PartnerPayout, PartnerPayoutRequest,
-        PartnerQuery, PartnerQuoteRequest, PartnerQuoteResponse, PartnerRequest,
-        PartnerSearchResponse,
+        PartnerProductDiscount, PartnerProductDiscountRequest, PartnerQuery, PartnerQuoteRequest,
+        PartnerQuoteResponse, PartnerRequest, PartnerSearchResponse,
     },
     queries::{order_queries, partner_api_queries, partner_queries},
     services::{partner_api_service, partner_service},
@@ -69,6 +69,46 @@ pub async fn get_me(
         .ok_or_else(|| AppError::Forbidden("პარტნიორის პროფილი არ არის კონფიგურირებული".to_string()))?;
 
     Ok(Json(overview))
+}
+
+pub async fn list_my_product_discounts(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Vec<PartnerProductDiscount>>> {
+    let user_id = extract_user_id(&claims)?;
+    Ok(Json(
+        partner_queries::list_product_discounts(&state.db, user_id).await?,
+    ))
+}
+
+pub async fn list_product_discounts(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+) -> Result<Json<Vec<PartnerProductDiscount>>> {
+    Ok(Json(
+        partner_queries::list_product_discounts(&state.db, id).await?,
+    ))
+}
+
+pub async fn set_product_discount(
+    State(state): State<AppState>,
+    Path((id, product_id)): Path<(i32, String)>,
+    Json(payload): Json<PartnerProductDiscountRequest>,
+) -> Result<StatusCode> {
+    partner_service::set_product_discount(&state, id, &product_id, &payload).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn delete_product_discount(
+    State(state): State<AppState>,
+    Path((id, product_id)): Path<(i32, String)>,
+) -> Result<StatusCode> {
+    if partner_queries::delete_product_discount(&state.db, id, &product_id).await? == 0 {
+        return Err(AppError::NotFound("ფასდაკლება ვერ მოიძებნა".to_string()));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn quote(

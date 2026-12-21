@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use rust_decimal::Decimal;
 use sqlx::{PgPool, Postgres, QueryBuilder};
 
 use crate::{
@@ -7,13 +8,17 @@ use crate::{
     models::{
         COMMISSION_EARNED_STATUSES, COMMISSION_VOID_STATUSES, CustomerInfo, Order, OrderItemData,
         OrderPartner, OrderSource, Partner, PartnerOrderQuery, PartnerOverview, PartnerPayout,
-        PartnerQuery, PartnerRequest, PartnerSearchResponse, UserRole,
+        PartnerPriceOverride, PartnerProductDiscount, PartnerQuery, PartnerRequest,
+        PartnerSearchResponse, UserRole,
     },
     queries::{order_queries, products_queries::escape_like},
 };
 
 const DEFAULT_PAGE_SIZE: i64 = 20;
 const MAX_PAGE_SIZE: i64 = 100;
+
+pub const RETAIL_PRICE_SQL: &str =
+    "(CASE WHEN p.discounted_price < p.price THEN p.discounted_price ELSE p.price END)";
 
 fn owned(statuses: &[&str]) -> Vec<String> {
     statuses.iter().map(|s| s.to_string()).collect()
@@ -198,6 +203,104 @@ pub async fn update_partner(
     .await?;
 
     Ok(partner)
+}
+
+pub async fn list_product_discounts(
+    pool: &PgPool,
+    partner_id: i32,
+) -> Result<Vec<PartnerProductDiscount>> {
+    let discounts = sqlx::query_as::<_, PartnerProductDiscount>(&format!(
+        "SELECT d.product_id, p.name AS product_name, p.sku, p.cable_type_id,
+                img.image_uuid, img.extension AS image_extension,
+                {RETAIL_PRICE_SQL} AS retail_price,
+                d.discount_percent, d.discounted_price, d.updated_at
+         FROM partner_product_discounts d
+         JOIN products p ON p.id = d.product_id
+         LEFT JOIN LATERAL (
+             SELECT pi.image_uuid, pi.extension
+             FROM product_images pi
+             WHERE pi.product_id = p.id
+             ORDER BY pi.is_primary DESC, pi.created_at
+             LIMIT 1
+         ) img ON TRUE
+         WHERE d.partner_id = $1
+         ORDER BY d.created_at DESC, d.product_id"
+    ))
+    .bind(partner_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(discounts)
+}
+
+pub async fn find_price_overrides(
+    pool: &PgPool,
+    partner_id: i32,
+    product_ids: &[String],
+) -> Result<HashMap<String, PartnerPriceOverride>> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        product_id: String,
+        #[sqlx(flatten)]
+        price_override: PartnerPriceOverride,
+    }
+
+    let rows = sqlx::query_as::<_, Row>(
+        "SELECT product_id, discount_percent AS custom_discount_percent,
+                discounted_price AS custom_price
+         FROM partner_product_discounts
+         WHERE partner_id = $1 AND product_id = ANY($2)",
+    )
+    .bind(partner_id)
+    .bind(product_ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.product_id, r.price_override))
+        .collect())
+}
+
+pub async fn upsert_product_discount(
+    pool: &PgPool,
+    partner_id: i32,
+    product_id: &str,
+    discount_percent: Option<Decimal>,
+    discounted_price: Option<Decimal>,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO partner_product_discounts (partner_id, product_id, discount_percent, discounted_price)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (partner_id, product_id) DO UPDATE
+         SET discount_percent = EXCLUDED.discount_percent,
+             discounted_price = EXCLUDED.discounted_price,
+             updated_at = NOW()",
+    )
+    .bind(partner_id)
+    .bind(product_id)
+    .bind(discount_percent)
+    .bind(discounted_price)
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+pub async fn delete_product_discount(
+    pool: &PgPool,
+    partner_id: i32,
+    product_id: &str,
+) -> Result<u64> {
+    let result = sqlx::query(
+        "DELETE FROM partner_product_discounts WHERE partner_id = $1 AND product_id = $2",
+    )
+    .bind(partner_id)
+    .bind(product_id)
+    .execute(pool)
+    .await?;
+
+    Ok(result.rows_affected())
 }
 
 pub async fn list_payouts(pool: &PgPool, partner_id: i32) -> Result<Vec<PartnerPayout>> {
