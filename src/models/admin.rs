@@ -179,6 +179,7 @@ pub struct OrderQuery {
     pub created_by_user_id: Option<i32>,
     pub partner_id: Option<i32>,
     pub is_partner: Option<bool>,
+    pub referrer_id: Option<i32>,
     pub payment_method: Option<String>,
     pub delivery_type: Option<String>,
     pub fulfillment_method: Option<String>,

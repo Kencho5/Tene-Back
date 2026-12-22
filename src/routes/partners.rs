@@ -55,6 +55,7 @@ async fn with_items(state: &AppState, orders: Vec<Order>) -> Result<Vec<OrderRes
             comment_images: Vec::new(),
             created_by: None,
             partner: None,
+            referrer: None,
         })
         .collect())
 }

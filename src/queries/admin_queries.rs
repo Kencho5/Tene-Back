@@ -583,6 +583,11 @@ fn push_order_filters(
         query_builder.push_bind(partner_id);
     }
 
+    if let Some(referrer_id) = params.referrer_id {
+        query_builder.push(" AND referrer_id = ");
+        query_builder.push_bind(referrer_id);
+    }
+
     match params.is_partner {
         Some(true) => {
             query_builder.push(" AND partner_id IS NOT NULL");
@@ -703,6 +708,10 @@ pub async fn get_orders(pool: &PgPool, params: OrderQuery) -> Result<OrderSearch
     let partner_ids: Vec<i32> = orders.iter().filter_map(|o| o.partner_id).collect();
     let partners = crate::queries::partner_queries::get_order_partners(pool, &partner_ids).await?;
 
+    let order_refs: Vec<&Order> = orders.iter().collect();
+    let mut referrers =
+        crate::queries::referral_queries::attach_order_referrers(pool, &order_refs).await?;
+
     let orders = orders
         .into_iter()
         .map(|order| {
@@ -711,12 +720,14 @@ pub async fn get_orders(pool: &PgPool, params: OrderQuery) -> Result<OrderSearch
                 .created_by_user_id
                 .and_then(|id| creators.get(&id).cloned());
             let partner = order.partner_id.and_then(|id| partners.get(&id).cloned());
+            let referrer = referrers.remove(&order.id);
             crate::models::OrderResponse {
                 order,
                 items,
                 comment_images: Vec::new(),
                 created_by,
                 partner,
+                referrer,
             }
         })
         .collect();

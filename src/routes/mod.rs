@@ -12,6 +12,7 @@ mod partner_api;
 mod partners;
 mod phone_numbers;
 mod products;
+mod referrals;
 mod register;
 mod send_code;
 mod sliders;
@@ -51,6 +52,57 @@ pub fn create_router() -> Router<AppState> {
         .merge(partner_routes())
         .merge(partner_admin_routes())
         .merge(partner_api_routes())
+        .merge(referral_routes())
+        .merge(referral_admin_routes())
+}
+
+fn referral_routes() -> Router<AppState> {
+    let authed = Router::new()
+        .route(
+            "/referral",
+            get(referrals::get_my_referral).post(referrals::create_my_referral),
+        )
+        .route(
+            "/referral/bank-details",
+            put(referrals::save_my_bank_details),
+        )
+        .route("/referral/orders", get(referrals::list_my_orders))
+        .route("/referral/payouts", get(referrals::list_my_payouts))
+        .layer(middleware::from_fn(auth_middleware));
+
+    Router::new()
+        .route("/referral/program", get(referrals::get_program))
+        .route("/referral/quote", post(referrals::quote))
+        .merge(authed)
+}
+
+fn referral_admin_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/admin/referrals",
+            get(referrals::search_referrals).post(referrals::create_referral),
+        )
+        .route(
+            "/admin/referrals/settings",
+            get(referrals::get_settings).put(referrals::update_settings),
+        )
+        .route(
+            "/admin/referrals/{id}",
+            get(referrals::get_referral).put(referrals::update_referral),
+        )
+        .route(
+            "/admin/referrals/{id}/orders",
+            get(referrals::list_orders),
+        )
+        .route(
+            "/admin/referrals/{id}/payouts",
+            get(referrals::list_payouts).post(referrals::create_payout),
+        )
+        .route(
+            "/admin/referrals/{id}/payouts/{payout_id}",
+            delete(referrals::delete_payout),
+        )
+        .layer(middleware::from_fn(admin_middleware))
 }
 
 fn partner_routes() -> Router<AppState> {

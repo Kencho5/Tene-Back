@@ -10,6 +10,7 @@ pub mod partner_api_queries;
 pub mod partner_queries;
 pub mod phone_queries;
 pub mod products_queries;
+pub mod referral_queries;
 pub mod slider_queries;
 pub mod store_location_queries;
 pub mod task_queries;

@@ -3,6 +3,8 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::models::OrderReferrer;
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct CheckoutAnalyticsEvent {
     pub session_id: Uuid,
@@ -123,6 +125,12 @@ pub struct Order {
     pub partner_id: Option<i32>,
     pub partner_commission: Option<i32>,
     pub external_order_id: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub referrer_id: Option<i32>,
+    pub referral_code: Option<String>,
+    pub referral_discount: Option<i32>,
+    #[serde(default, skip_serializing)]
+    pub referral_reward: Option<i32>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -176,6 +184,8 @@ pub struct OrderResponse {
     pub created_by: Option<OrderCreator>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub partner: Option<OrderPartner>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub referrer: Option<OrderReferrer>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -308,6 +318,8 @@ pub struct CheckoutRequest {
     #[serde(default)]
     pub comment_image_uuids: Vec<Uuid>,
     pub payment_method: CheckoutPaymentMethod,
+    #[serde(default)]
+    pub referral_code: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

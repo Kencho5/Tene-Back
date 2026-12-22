@@ -7,4 +7,5 @@ pub mod flitt_service;
 pub mod image_url_service;
 pub mod partner_api_service;
 pub mod partner_service;
+pub mod referral_service;
 pub mod sms_service;

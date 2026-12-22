@@ -22,7 +22,10 @@ use crate::{
     },
     routes::combo_offers,
     queries::{order_queries, phone_queries, products_queries, user_queries},
-    services::{delivery_service, email_service, flitt_service, image_url_service, sms_service},
+    services::{
+        delivery_service, email_service, flitt_service, image_url_service, referral_service,
+        sms_service,
+    },
     utils::extractors::{LenientClaims, OptionalClaims, extract_user_id},
     utils::jwt::{Claims, verify_phone_verification_token},
     utils::phone::normalize_phone,
@@ -125,6 +128,21 @@ pub async fn generate_comment_image_urls(
     Ok(Json(CommentImageUrlResponse { images }))
 }
 
+pub(crate) async fn is_checkout_phone_verified(
+    state: &AppState,
+    user_id: Option<i32>,
+    phone_number: &str,
+    token: Option<&str>,
+) -> Result<bool> {
+    if token.is_some_and(|t| verify_phone_verification_token(t, phone_number).is_ok()) {
+        return Ok(true);
+    }
+    match user_id {
+        Some(user_id) => phone_queries::is_phone_verified(&state.db, user_id, phone_number).await,
+        None => Ok(false),
+    }
+}
+
 pub async fn checkout(
     State(state): State<AppState>,
     OptionalClaims(claims): OptionalClaims,
@@ -156,7 +174,31 @@ pub async fn checkout(
         verify_phone_verification_token(token, &payload.phone_number)?;
     }
 
-    let (order_items, subtotal) = build_order_items(&state, &payload).await?;
+    let (order_items, subtotal) = build_order_items(&state, &payload.items).await?;
+
+    let referral = match payload
+        .referral_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|code| !code.is_empty())
+    {
+        Some(code) => Some(
+            referral_service::apply(
+                &state,
+                code,
+                &referral_service::ReferralBuyer {
+                    user_id,
+                    email: Some(&payload.email),
+                    phone_number: &payload.phone_number,
+                    phone_verified: true,
+                },
+                &order_items,
+            )
+            .await?,
+        ),
+        None => None,
+    };
+    let subtotal = subtotal - referral.as_ref().map_or(Decimal::ZERO, |r| r.discount);
 
     let delivery = delivery_service::calculate_delivery(
         &payload.delivery_type,
@@ -165,7 +207,9 @@ pub async fn checkout(
         payload.region.as_deref(),
     )?;
 
-    let cash_on_delivery_fee = if payload.payment_method == CheckoutPaymentMethod::CashOnDelivery {
+    let cash_on_delivery_fee = if payload.payment_method == CheckoutPaymentMethod::CashOnDelivery
+        && payload.delivery_type != "pickup"
+    {
         delivery_service::calculate_cash_on_delivery_fee(subtotal)
     } else {
         Decimal::ZERO
@@ -192,6 +236,7 @@ pub async fn checkout(
         "pending",
         &payload,
         &order_items,
+        referral.as_ref(),
     )
     .await?;
 
@@ -380,13 +425,13 @@ fn validate_checkout_request(payload: &CheckoutRequest) -> Result<()> {
     Ok(())
 }
 
-async fn build_order_items(
+pub(crate) async fn build_order_items(
     state: &AppState,
-    payload: &CheckoutRequest,
+    cart: &[CartItem],
 ) -> Result<(Vec<OrderItemData>, Decimal)> {
-    let mut order_items = build_cart_items(state, &payload.items).await?;
+    let mut order_items = build_cart_items(state, cart).await?;
 
-    apply_combo_pricing(state, payload, &mut order_items).await?;
+    apply_combo_pricing(state, cart, &mut order_items).await?;
 
     let subtotal = order_items
         .iter()
@@ -523,11 +568,11 @@ pub(crate) async fn build_cart_items(
 
 async fn apply_combo_pricing(
     state: &AppState,
-    payload: &CheckoutRequest,
+    cart: &[CartItem],
     order_items: &mut [OrderItemData],
 ) -> Result<()> {
     let mut groups: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (index, item) in payload.items.iter().enumerate() {
+    for (index, item) in cart.iter().enumerate() {
         if let Some(combo) = &item.combo {
             groups.entry(combo.group.as_str()).or_default().push(index);
         }
@@ -536,8 +581,7 @@ async fn apply_combo_pricing(
         return Ok(());
     }
 
-    let mut offer_ids: Vec<i32> = payload
-        .items
+    let mut offer_ids: Vec<i32> = cart
         .iter()
         .filter_map(|i| i.combo.as_ref().map(|c| c.offer_id))
         .collect();
@@ -547,10 +591,10 @@ async fn apply_combo_pricing(
     let (offers, offer_items) = combo_offers::load_offers(state, &offer_ids).await?;
 
     for (group, indexes) in groups {
-        let offer_id = payload.items[indexes[0]].combo.as_ref().map(|c| c.offer_id);
+        let offer_id = cart[indexes[0]].combo.as_ref().map(|c| c.offer_id);
         let mixed = indexes
             .iter()
-            .any(|&i| payload.items[i].combo.as_ref().map(|c| c.offer_id) != offer_id);
+            .any(|&i| cart[i].combo.as_ref().map(|c| c.offer_id) != offer_id);
         let offer_id = offer_id.unwrap_or_default();
         if mixed || group.is_empty() || group.len() > 64 {
             return Err(AppError::BadRequest(
@@ -562,10 +606,10 @@ async fn apply_combo_pricing(
             .iter()
             .map(|&i| combo_offers::ComboLine {
                 index: i,
-                product_id: payload.items[i].product_id.clone(),
-                quantity: payload.items[i].quantity,
+                product_id: cart[i].product_id.clone(),
+                quantity: cart[i].quantity,
                 regular_price: order_items[i].price,
-                has_cable_config: payload.items[i].cable_config.is_some(),
+                has_cable_config: cart[i].cable_config.is_some(),
             })
             .collect();
 
@@ -720,6 +764,7 @@ pub async fn get_order(
         comment_images,
         created_by: None,
         partner: None,
+        referrer: None,
     }))
 }
 
@@ -780,6 +825,7 @@ pub async fn get_orders(
                 comment_images,
                 created_by: None,
                 partner: None,
+                referrer: None,
             }
         })
         .collect();

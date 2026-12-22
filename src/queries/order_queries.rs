@@ -4,9 +4,10 @@ use sqlx::PgPool;
 use crate::{
     error::Result,
     models::{
-        AdminOrderRequest, CheckoutRequest, CustomerInfo, Order, OrderCommentImage, OrderItem,
-        OrderItemData, OrderSource,
+        AdminOrderRequest, AppliedReferral, CheckoutRequest, CustomerInfo, Order,
+        OrderCommentImage, OrderItem, OrderItemData, OrderSource,
     },
+    services::referral_service::to_tetri,
 };
 use uuid::Uuid;
 
@@ -32,6 +33,7 @@ pub async fn create_order_with_items(
     status: &str,
     req: &CheckoutRequest,
     items: &[OrderItemData],
+    referral: Option<&AppliedReferral>,
 ) -> Result<Order> {
     let contact = OrderContact {
         customer: &req.customer,
@@ -46,7 +48,10 @@ pub async fn create_order_with_items(
         comment: req.comment.as_deref(),
         payment_method: Some(req.payment_method.as_str()),
     };
-    create_order_with_items_raw(pool, user_id, order_id, amount, status, &contact, items).await
+    create_order_with_items_raw(
+        pool, user_id, order_id, amount, status, &contact, items, referral,
+    )
+    .await
 }
 
 pub async fn create_order_with_items_raw(
@@ -57,7 +62,10 @@ pub async fn create_order_with_items_raw(
     status: &str,
     contact: &OrderContact<'_>,
     items: &[OrderItemData],
+    referral: Option<&AppliedReferral>,
 ) -> Result<Order> {
+    let referral_discount = referral.map(|r| to_tetri(r.discount)).transpose()?;
+    let referral_reward = referral.map(|r| to_tetri(r.reward)).transpose()?;
     let mut tx = pool.begin().await?;
 
     let customer = contact.customer.columns();
@@ -65,8 +73,10 @@ pub async fn create_order_with_items_raw(
     let order = sqlx::query_as::<_, Order>(
         "INSERT INTO orders (user_id, order_id, amount, status, customer_type, customer_name, customer_surname,
          organization_type, organization_name, organization_code, email, phone_number, address,
-         city, region, details, delivery_type, delivery_time, comment, payment_method)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+         city, region, details, delivery_type, delivery_time, comment, payment_method,
+         referrer_id, referral_code, referral_discount, referral_reward)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
+                 $21, $22, $23, $24)
          RETURNING *",
     )
     .bind(user_id)
@@ -89,6 +99,10 @@ pub async fn create_order_with_items_raw(
     .bind(contact.delivery_time)
     .bind(contact.comment)
     .bind(contact.payment_method)
+    .bind(referral.map(|r| r.referrer_id))
+    .bind(referral.map(|r| r.code.as_str()))
+    .bind(referral_discount)
+    .bind(referral_reward)
     .fetch_one(&mut *tx)
     .await?;
 

@@ -21,6 +21,7 @@ pub enum AppError {
     Forbidden(String),
     TooManyRequests(String),
     PhoneVerificationRequired(String),
+    ReferralInvalid(String),
 }
 
 impl fmt::Display for AppError {
@@ -37,6 +38,7 @@ impl fmt::Display for AppError {
             AppError::Forbidden(msg) => write!(f, "აკრძალული: {}", msg),
             AppError::TooManyRequests(msg) => write!(f, "ძალიან ბევრი მოთხოვნა: {}", msg),
             AppError::PhoneVerificationRequired(msg) => write!(f, "არასწორი მოთხოვნა: {}", msg),
+            AppError::ReferralInvalid(msg) => write!(f, "არასწორი მოთხოვნა: {}", msg),
         }
     }
 }
@@ -93,6 +95,10 @@ impl IntoResponse for AppError {
             AppError::TooManyRequests(ref msg) => (StatusCode::TOO_MANY_REQUESTS, msg.as_str()),
             AppError::PhoneVerificationRequired(ref msg) => {
                 error_code = Some("phone_verification_required");
+                (StatusCode::BAD_REQUEST, msg.as_str())
+            }
+            AppError::ReferralInvalid(ref msg) => {
+                error_code = Some("referral_invalid");
                 (StatusCode::BAD_REQUEST, msg.as_str())
             }
         };

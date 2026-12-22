@@ -14,7 +14,7 @@ use crate::{
     models::*,
     queries::{
         admin_queries, category_queries, order_queries, partner_queries, products_queries,
-        user_queries,
+        referral_queries, user_queries,
     },
     services::{
         flitt_service,
@@ -1600,12 +1600,17 @@ async fn build_order_response(state: &AppState, order: Order) -> Result<OrderRes
         None => None,
     };
 
+    let referrer = referral_queries::attach_order_referrers(&state.db, &[&order])
+        .await?
+        .remove(&order.id);
+
     Ok(OrderResponse {
         order,
         items,
         comment_images,
         created_by,
         partner,
+        referrer,
     })
 }
 
@@ -1708,6 +1713,7 @@ pub async fn create_order(
             email: claims.email,
         }),
         partner: None,
+        referrer: None,
     }))
 }
 
@@ -1765,6 +1771,7 @@ pub async fn create_payment_link(
         "pending",
         &contact,
         &[],
+        None,
     )
     .await?;
 

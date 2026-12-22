@@ -127,7 +127,17 @@ fn render_order_confirmation(order: &Order, items: &[OrderItem]) -> String {
     }
 
     let total_gel = Decimal::from(order.amount) / Decimal::from(100);
-    let delivery_amount = total_gel - subtotal;
+    let referral_discount =
+        Decimal::from(order.referral_discount.unwrap_or(0)) / Decimal::from(100);
+    let discount_row = if referral_discount > Decimal::ZERO {
+        format!(
+            "<tr><td>რეფერალური ფასდაკლება</td><td class=\"value\">-{} ₾</td></tr>",
+            format_money(referral_discount)
+        )
+    } else {
+        String::new()
+    };
+    let delivery_amount = total_gel - (subtotal - referral_discount);
     let delivery_price = if delivery_amount <= Decimal::ZERO {
         "უფასო".to_string()
     } else {
@@ -222,6 +232,7 @@ fn render_order_confirmation(order: &Order, items: &[OrderItem]) -> String {
         .replace("{{created_at}}", &created_at)
         .replace("{{items_rows}}", &rows)
         .replace("{{subtotal}}", &format_money(subtotal))
+        .replace("{{discount_row}}", &discount_row)
         .replace("{{delivery_price}}", &delivery_price)
         .replace("{{total}}", &format_money(total_gel))
         .replace("{{customer}}", &html_escape(&customer))
