@@ -67,6 +67,24 @@ pub struct ReferralOverview {
     #[sqlx(flatten)]
     #[serde(flatten)]
     pub balance: ReferralBalance,
+    pub last_paid_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct ReferralSummary {
+    pub total_count: i64,
+    pub due_count: i64,
+    pub paid_count: i64,
+    pub due_amount: i64,
+    pub pending_amount: i64,
+    pub paid_amount: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferralPayoutStatus {
+    Due,
+    Paid,
 }
 
 #[derive(Debug, Serialize)]
@@ -117,7 +135,7 @@ pub struct ReferralUpdateRequest {
 #[derive(Debug, Deserialize)]
 pub struct ReferralQuery {
     pub search: Option<String>,
-    pub has_balance: Option<bool>,
+    pub status: Option<ReferralPayoutStatus>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }

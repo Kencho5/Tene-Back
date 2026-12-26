@@ -7,8 +7,9 @@ use crate::{
     error::{AppError, Result},
     models::{
         Order, OrderReferrer, REFERRAL_EARNED_STATUSES, REFERRAL_UNPAID_STATUSES,
-        REFERRAL_VOID_STATUSES, ReferralAccount, ReferralOrder, ReferralOverview, ReferralPayout, ReferralQuery,
-        ReferralSearchResponse, ReferralSettings, ReferralSettingsRequest, ReferralUpdateRequest,
+        REFERRAL_VOID_STATUSES, ReferralAccount, ReferralOrder, ReferralOverview, ReferralPayout,
+        ReferralPayoutStatus, ReferralQuery, ReferralSearchResponse, ReferralSettings,
+        ReferralSettingsRequest, ReferralSummary, ReferralUpdateRequest,
     },
     queries::products_queries::escape_like,
 };
@@ -51,7 +52,7 @@ fn push_overview_from(builder: &mut QueryBuilder<'_, Postgres>) {
               WHERE o.referrer_id = r.user_id
           ) s
           CROSS JOIN LATERAL (
-              SELECT COALESCE(SUM(amount), 0)::BIGINT AS paid
+              SELECT COALESCE(SUM(amount), 0)::BIGINT AS paid, MAX(created_at) AS last_paid_at
               FROM referral_payouts
               WHERE referrer_id = r.user_id
           ) rp
@@ -60,7 +61,10 @@ fn push_overview_from(builder: &mut QueryBuilder<'_, Postgres>) {
 }
 
 const OVERVIEW_COLUMNS: &str = "SELECT r.*, u.name, u.email, s.order_count, s.earned, s.pending,
-    rp.paid, s.earned - rp.paid AS balance";
+    rp.paid, rp.last_paid_at, s.earned - rp.paid AS balance";
+
+const DUE_CONDITION: &str = "s.earned > rp.paid";
+const PAID_CONDITION: &str = "rp.paid > 0 AND s.earned <= rp.paid";
 
 pub async fn get_settings(pool: &PgPool) -> Result<ReferralSettings> {
     let settings = sqlx::query_as::<_, ReferralSettings>(
@@ -176,6 +180,37 @@ pub async fn update_account(
     Ok(())
 }
 
+pub async fn delete_account(pool: &PgPool, user_id: i32) -> Result<()> {
+    let result = sqlx::query("DELETE FROM referral_accounts WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(not_found());
+    }
+    Ok(())
+}
+
+pub async fn get_summary(pool: &PgPool) -> Result<ReferralSummary> {
+    let mut builder = QueryBuilder::<Postgres>::new(format!(
+        "SELECT COUNT(*) AS total_count,
+                COUNT(*) FILTER (WHERE {DUE_CONDITION}) AS due_count,
+                COUNT(*) FILTER (WHERE {PAID_CONDITION}) AS paid_count,
+                COALESCE(SUM(s.earned - rp.paid) FILTER (WHERE {DUE_CONDITION}), 0)::BIGINT AS due_amount,
+                COALESCE(SUM(s.pending), 0)::BIGINT AS pending_amount,
+                COALESCE(SUM(rp.paid), 0)::BIGINT AS paid_amount"
+    ));
+    push_overview_from(&mut builder);
+
+    let summary = builder
+        .build_query_as::<ReferralSummary>()
+        .fetch_one(pool)
+        .await?;
+
+    Ok(summary)
+}
+
 pub async fn get_overview(pool: &PgPool, user_id: i32) -> Result<Option<ReferralOverview>> {
     let mut builder = QueryBuilder::<Postgres>::new(OVERVIEW_COLUMNS);
     push_overview_from(&mut builder);
@@ -214,11 +249,18 @@ pub async fn search(pool: &PgPool, params: ReferralQuery) -> Result<ReferralSear
         builder.push(")");
     }
 
-    if params.has_balance == Some(true) {
-        builder.push(" AND s.earned > rp.paid");
+    if let Some(status) = params.status {
+        builder.push(" AND ");
+        builder.push(match status {
+            ReferralPayoutStatus::Due => DUE_CONDITION,
+            ReferralPayoutStatus::Paid => PAID_CONDITION,
+        });
     }
 
-    builder.push(" ORDER BY s.earned - rp.paid DESC, r.created_at DESC, r.user_id LIMIT ");
+    builder.push(
+        " ORDER BY GREATEST(s.earned - rp.paid, 0) DESC, rp.last_paid_at DESC NULLS LAST,
+          r.created_at DESC, r.user_id LIMIT ",
+    );
     builder.push_bind(limit);
     builder.push(" OFFSET ");
     builder.push_bind(offset);

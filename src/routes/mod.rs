@@ -86,9 +86,12 @@ fn referral_admin_routes() -> Router<AppState> {
             "/admin/referrals/settings",
             get(referrals::get_settings).put(referrals::update_settings),
         )
+        .route("/admin/referrals/summary", get(referrals::get_summary))
         .route(
             "/admin/referrals/{id}",
-            get(referrals::get_referral).put(referrals::update_referral),
+            get(referrals::get_referral)
+                .put(referrals::update_referral)
+                .delete(referrals::delete_referral),
         )
         .route(
             "/admin/referrals/{id}/orders",

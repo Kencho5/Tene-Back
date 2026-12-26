@@ -12,7 +12,7 @@ use crate::{
         ReferralBankDetailsRequest, ReferralCreateRequest, ReferralOrder, ReferralOverview,
         ReferralPayout, ReferralPayoutRequest, ReferralProfile, ReferralProgram, ReferralQuery,
         ReferralQuoteRequest, ReferralQuoteResponse, ReferralSearchResponse, ReferralSettings,
-        ReferralSettingsRequest, ReferralUpdateRequest, ReferralUserPayout,
+        ReferralSettingsRequest, ReferralSummary, ReferralUpdateRequest, ReferralUserPayout,
     },
     queries::{referral_queries, user_queries},
     routes::orders,
@@ -154,6 +154,19 @@ pub async fn update_settings(
     Ok(Json(
         referral_queries::update_settings(&state.db, &payload).await?,
     ))
+}
+
+pub async fn get_summary(State(state): State<AppState>) -> Result<Json<ReferralSummary>> {
+    Ok(Json(referral_queries::get_summary(&state.db).await?))
+}
+
+pub async fn delete_referral(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+) -> Result<StatusCode> {
+    referral_queries::delete_account(&state.db, id).await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn search_referrals(
