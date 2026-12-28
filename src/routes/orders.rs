@@ -514,7 +514,8 @@ pub(crate) async fn build_cart_items(
                 .iter()
                 .filter(|img| img.color.as_deref() == Some(color.as_str()))
                 .map(|img| img.quantity)
-                .sum(),
+                .max()
+                .unwrap_or(0),
             None => image.quantity,
         };
 

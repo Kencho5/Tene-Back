@@ -125,7 +125,7 @@ fn to_feed_product(
             .find(|v| v.color.as_deref() == Some(color))
         {
             Some(variant) => {
-                variant.stock += image.quantity;
+                variant.stock = variant.stock.max(image.quantity);
                 variant.images.push(url);
             }
             None => variants.push(PartnerFeedVariant {

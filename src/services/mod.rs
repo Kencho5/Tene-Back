@@ -1,3 +1,4 @@
+pub mod alta_service;
 pub mod company_invoice_service;
 pub mod company_storage;
 pub mod contract_alert_service;

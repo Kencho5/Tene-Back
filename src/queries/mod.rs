@@ -1,4 +1,5 @@
 pub mod admin_queries;
+pub mod alta_queries;
 pub mod blog_queries;
 pub mod category_queries;
 pub mod combo_queries;

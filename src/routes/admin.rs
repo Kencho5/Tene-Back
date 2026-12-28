@@ -13,8 +13,8 @@ use crate::{
     error::{AppError, Result},
     models::*,
     queries::{
-        admin_queries, category_queries, order_queries, partner_queries, products_queries,
-        referral_queries, user_queries,
+        admin_queries, alta_queries, category_queries, order_queries, partner_queries,
+        products_queries, referral_queries, user_queries,
     },
     services::{
         flitt_service,
@@ -268,7 +268,36 @@ pub async fn update_product(
         None => None,
     };
 
+    let price_changed = effective_price != existing.price;
+    let alta_product = alta_queries::find_product(&state.db, &id).await?;
+    if let Some(ref alta) = alta_product
+        && payload.enabled == Some(true)
+        && !existing.enabled
+    {
+        if !alta.is_listed {
+            return Err(AppError::BadRequest(
+                "პროდუქტი Alta-ს კატალოგში აღარ არის".to_string(),
+            ));
+        }
+        if alta.pricing_mode.is_none() && !price_changed {
+            return Err(AppError::BadRequest(
+                "ჯერ მიუთითეთ გასაყიდი ფასი ან მარჟა Alta-ს გვერდზე".to_string(),
+            ));
+        }
+    }
+
     let product = admin_queries::update_product(&state.db, &id, &payload, videos.as_ref()).await?;
+
+    if alta_product.is_some() && price_changed {
+        alta_queries::set_pricing(
+            &state.db,
+            &id,
+            AltaPricingMode::Fixed,
+            effective_price,
+            None,
+        )
+        .await?;
+    }
 
     let seo = if let Some(ref seo_req) = payload.seo {
         Some(admin_queries::upsert_product_seo(&state.db, &product.id, seo_req).await?)

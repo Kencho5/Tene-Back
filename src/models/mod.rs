@@ -1,4 +1,5 @@
 mod admin;
+mod alta;
 mod blog;
 mod category;
 mod combo;
@@ -15,6 +16,7 @@ mod task;
 mod user;
 
 pub use admin::*;
+pub use alta::*;
 pub use blog::*;
 pub use category::*;
 pub use combo::*;

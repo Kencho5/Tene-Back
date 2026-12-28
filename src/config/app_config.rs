@@ -15,6 +15,30 @@ pub struct SmsConfig {
 }
 
 #[derive(Debug, Clone)]
+pub struct AltaConfig {
+    pub api_key: String,
+    pub user: String,
+    pub password: String,
+}
+
+impl AltaConfig {
+    fn from_env() -> Option<Self> {
+        let var = |name: &str| env::var(name).ok().filter(|v| !v.trim().is_empty());
+        let (Some(api_key), Some(user), Some(password)) =
+            (var("ALTA_API_KEY"), var("ALTA_USER"), var("ALTA_PASSWORD"))
+        else {
+            return None;
+        };
+
+        Some(Self {
+            api_key,
+            user,
+            password,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct AppConfig {
     pub server: ServerConfig,
     pub database: DatabaseConfig,
@@ -23,6 +47,7 @@ pub struct AppConfig {
     pub environment: Environment,
     pub flitt: FlittConfig,
     pub sms: SmsConfig,
+    pub alta: Option<AltaConfig>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -126,6 +151,7 @@ impl AppConfig {
                     .map_err(|_| AppError::ConfigError("SMS_API_KEY not set".to_string()))?,
                 sender: env::var("SMS_SENDER").unwrap_or_else(|_| "Tene".to_string()),
             },
+            alta: AltaConfig::from_env(),
             environment,
         })
     }

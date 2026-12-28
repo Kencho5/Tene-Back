@@ -1,4 +1,5 @@
 mod admin;
+mod alta;
 mod blogs;
 mod categories;
 mod combo_offers;
@@ -54,6 +55,17 @@ pub fn create_router() -> Router<AppState> {
         .merge(partner_api_routes())
         .merge(referral_routes())
         .merge(referral_admin_routes())
+        .merge(alta_admin_routes())
+}
+
+fn alta_admin_routes() -> Router<AppState> {
+    Router::new()
+        .route("/admin/alta", get(alta::get_status))
+        .route("/admin/alta/settings", put(alta::update_settings))
+        .route("/admin/alta/sync", post(alta::start_sync))
+        .route("/admin/alta/products", get(alta::list_products))
+        .route("/admin/alta/products/{product_id}", put(alta::update_pricing))
+        .layer(middleware::from_fn(admin_middleware))
 }
 
 fn referral_routes() -> Router<AppState> {

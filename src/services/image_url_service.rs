@@ -26,6 +26,27 @@ pub async fn put_object_url(
     Ok(presigned_request.uri().into())
 }
 
+pub async fn put_object_bytes(
+    client: &s3::Client,
+    bucket: &str,
+    key: &str,
+    content_type: &str,
+    cache_control: &str,
+    bytes: Vec<u8>,
+) -> Result<(), s3::Error> {
+    client
+        .put_object()
+        .bucket(bucket)
+        .key(key)
+        .content_type(content_type)
+        .cache_control(cache_control)
+        .body(bytes.into())
+        .send()
+        .await?;
+
+    Ok(())
+}
+
 pub async fn get_object_url(
     client: &s3::Client,
     bucket: &str,

@@ -6,6 +6,7 @@ use axum::{
     http::{HeaderValue, Method},
 };
 use sqlx::PgPool;
+use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 
 use crate::{config, config::AppConfig, database, error::Result, routes, services};
@@ -24,6 +25,7 @@ pub struct AppState {
     pub backend_url: String,
     pub sms_api_key: String,
     pub sms_sender: String,
+    pub alta: Option<Arc<services::alta_service::AltaSync>>,
 }
 
 pub async fn build(config: &AppConfig) -> Result<Router> {
@@ -32,6 +34,13 @@ pub async fn build(config: &AppConfig) -> Result<Router> {
     let s3_client = config::load_s3_client().await?;
 
     services::contract_alert_service::spawn(pool.clone(), ses_client.clone());
+    let alta = services::alta_service::spawn(
+        pool.clone(),
+        s3_client.clone(),
+        config.s3.bucket.clone(),
+        &config.environment,
+        config.alta.clone(),
+    );
     let state = AppState {
         db: pool,
         s3_client,
@@ -50,6 +59,7 @@ pub async fn build(config: &AppConfig) -> Result<Router> {
         backend_url: config.flitt.backend_url.clone(),
         sms_api_key: config.sms.api_key.clone(),
         sms_sender: config.sms.sender.clone(),
+        alta,
     };
     let allowed_origins: Vec<HeaderValue> = config
         .cors
