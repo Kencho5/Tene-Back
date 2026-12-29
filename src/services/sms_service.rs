@@ -55,6 +55,15 @@ fn order_confirmation_content(now: NaiveDateTime) -> String {
     )
 }
 
+pub async fn send_order_holiday_delay(
+    api_key: &str,
+    sender: &str,
+    destination: &str,
+) -> Result<()> {
+    let content = "საახალწლო დასვენების პერიოდში, შეკვეთების მიწოდება განახლდება 4 იანვრიდან.\n\nსამუშაო პროცესის განახლების შემდეგ მიიღებთ დამატებით ინფორმაციას, თქვენი ამანათის სტატუსის შესახებ.";
+    send_sms(api_key, sender, destination, content).await
+}
+
 pub async fn send_order_shipped(
     api_key: &str,
     sender: &str,

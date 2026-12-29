@@ -333,6 +333,26 @@ pub(crate) async fn send_order_shipped_sms(state: &AppState, order: &crate::mode
     }
 }
 
+pub(crate) async fn send_order_holiday_delay_sms(state: &AppState, order: &crate::models::Order) {
+    let Some(phone_number) = order_sms_phone(order) else {
+        return;
+    };
+
+    if let Err(e) = sms_service::send_order_holiday_delay(
+        &state.sms_api_key,
+        &state.sms_sender,
+        &phone_number,
+    )
+    .await
+    {
+        tracing::error!(
+            "Failed to send holiday delay SMS for {}: {:?}",
+            order.order_id,
+            e
+        );
+    }
+}
+
 pub(crate) async fn send_order_sms(state: &AppState, order: &crate::models::Order) {
     let Some(phone_number) = order_sms_phone(order) else {
         return;

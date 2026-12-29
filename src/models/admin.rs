@@ -200,6 +200,8 @@ pub struct OrderQuery {
 
 pub const SOLD_ON_SITE_ORDER_STATUS: &str = "sold_on_site";
 
+pub const HOLIDAY_DELAY_ORDER_STATUS: &str = "holiday_delay";
+
 pub const OPERATOR_HIDDEN_ORDER_STATUSES: [&str; 5] =
     ["created", "pending", "processing", "declined", "expired"];
 

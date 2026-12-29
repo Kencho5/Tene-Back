@@ -1255,7 +1255,7 @@ pub async fn update_order_status(
         .await?
         .ok_or_else(|| AppError::NotFound(format!("შეკვეთა id-ით {} ვერ მოიძებნა", id)))?;
 
-    notify_if_shipped(&state, Some(&previous_status), &order).await;
+    notify_status_change(&state, Some(&previous_status), &order).await;
 
     Ok(Json(order))
 }
@@ -1267,7 +1267,7 @@ async fn get_order_status(state: &AppState, id: i32) -> Result<String> {
         .ok_or_else(|| AppError::NotFound(format!("შეკვეთა id-ით {} ვერ მოიძებნა", id)))
 }
 
-async fn notify_if_shipped(state: &AppState, previous_status: Option<&str>, order: &Order) {
+async fn notify_status_change(state: &AppState, previous_status: Option<&str>, order: &Order) {
     const SHIPPED_STATUSES: [&str; 8] = [
         "shipped",
         "shipped_location",
@@ -1281,6 +1281,11 @@ async fn notify_if_shipped(state: &AppState, previous_status: Option<&str>, orde
     let is_shipped = |s: &str| SHIPPED_STATUSES.contains(&s);
     if is_shipped(&order.status) && !previous_status.is_some_and(is_shipped) {
         super::orders::send_order_shipped_sms(state, order).await;
+    }
+
+    let is_holiday_delay = |s: &str| s == crate::models::HOLIDAY_DELAY_ORDER_STATUS;
+    if is_holiday_delay(&order.status) && !previous_status.is_some_and(is_holiday_delay) {
+        super::orders::send_order_holiday_delay_sms(state, order).await;
     }
 }
 
@@ -1301,7 +1306,7 @@ pub async fn update_order(
         .await?
         .ok_or_else(|| AppError::NotFound(format!("შეკვეთა id-ით {} ვერ მოიძებნა", id)))?;
 
-    notify_if_shipped(&state, Some(&previous_status), &order).await;
+    notify_status_change(&state, Some(&previous_status), &order).await;
 
     Ok(Json(build_order_response(&state, order).await?))
 }
@@ -1696,7 +1701,7 @@ pub async fn replace_order(
             .await?;
     }
 
-    notify_if_shipped(&state, Some(&existing.status), &order).await;
+    notify_status_change(&state, Some(&existing.status), &order).await;
 
     Ok(Json(build_order_response(&state, order).await?))
 }
@@ -1732,7 +1737,7 @@ pub async fn create_order(
     if order.status != crate::models::SOLD_ON_SITE_ORDER_STATUS {
         super::orders::send_order_sms(&state, &order).await;
     }
-    notify_if_shipped(&state, None, &order).await;
+    notify_status_change(&state, None, &order).await;
 
     let items = order_queries::get_items_for_orders(&state.db, &[order.id]).await?;
     let comment_image_rows =
