@@ -5,6 +5,8 @@ use crate::error::{AppError, Result};
 use crate::models::Order;
 
 const SMS_SEND_URL: &str = "https://smsoffice.ge/api/v2/send/";
+const ONE_HOUR_DELIVERY_CONTENT: &str =
+    "თქვენი შეკვეთა დადასტურებულია, შეკვეთას მიიღებთ ერთი საათის განმავლობაში.";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -28,11 +30,20 @@ pub async fn send_order_confirmation(
     api_key: &str,
     sender: &str,
     destination: &str,
+    order: &Order,
 ) -> Result<()> {
+    if is_one_hour_delivery(order) {
+        return send_sms(api_key, sender, destination, ONE_HOUR_DELIVERY_CONTENT).await;
+    }
+
     let tbilisi = FixedOffset::east_opt(4 * 3600).unwrap();
     let now = Utc::now().with_timezone(&tbilisi).naive_local();
     let content = order_confirmation_content(now);
     send_sms(api_key, sender, destination, &content).await
+}
+
+pub fn is_one_hour_delivery(order: &Order) -> bool {
+    order.delivery_type != "pickup" && order.delivery_time == "same_day"
 }
 
 fn order_confirmation_content(now: NaiveDateTime) -> String {
@@ -91,10 +102,7 @@ pub async fn send_order_shipped(
             "თქვენი შეკვეთა #{} გადაეცა საკურიერო კომპანიას და მოგეწოდებათ დღესვე",
             order.order_id
         ),
-        "shipped_one_hour" => {
-            "თქვენი შეკვეთა დადასტურებულია, შეკვეთას მიიღებთ ერთი საათის განმავლობაში."
-                .to_string()
-        }
+        "shipped_one_hour" => ONE_HOUR_DELIVERY_CONTENT.to_string(),
         "shipped_onway" => {
             "თქვენს მიერ ტენეში შეძენილი ამანათი გადაეცა საკურიერო კომპანია Onway-ს.\n\nმიწოდება განხორციელდება 2–3 სამუშაო დღის განმავლობაში.\n\nამანათის ადგილმდებარეობის და სტატუსის შესახებ დამატებით მიიღებთ SMS შეტყობინებას კომპანია Onway-სგან.\n\nმიწოდებასთან დაკავშირებული დამატებითი კითხვების ან ამანათის სტატუსის სატელეფონოდ გადასამოწმებლად დაუკავშირდით Onway-ს:\n\nტელეფონი: 0322 00 48 48\nვებგვერდი: https://onway.ge/"
                 .to_string()

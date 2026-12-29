@@ -362,6 +362,7 @@ pub(crate) async fn send_order_sms(state: &AppState, order: &crate::models::Orde
         &state.sms_api_key,
         &state.sms_sender,
         &phone_number,
+        order,
     )
     .await
     {

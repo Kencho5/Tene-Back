@@ -1279,7 +1279,12 @@ async fn notify_status_change(state: &AppState, previous_status: Option<&str>, o
         "shipped_one_hour",
     ];
     let is_shipped = |s: &str| SHIPPED_STATUSES.contains(&s);
-    if is_shipped(&order.status) && !previous_status.is_some_and(is_shipped) {
+    let already_notified = order.status == "shipped_one_hour"
+        && crate::services::sms_service::is_one_hour_delivery(order);
+    if is_shipped(&order.status)
+        && !previous_status.is_some_and(is_shipped)
+        && !already_notified
+    {
         super::orders::send_order_shipped_sms(state, order).await;
     }
 
