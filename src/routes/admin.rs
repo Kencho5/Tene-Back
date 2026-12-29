@@ -1194,13 +1194,20 @@ pub async fn get_order_creators(State(state): State<AppState>) -> Result<Json<Ve
     Ok(Json(creators))
 }
 
-fn apply_role_status_scope(claims: &Claims, params: &mut OrderQuery) {
+fn apply_status_scope(claims: &Claims, params: &mut OrderQuery) {
+    let has_status_filter = params
+        .status
+        .as_deref()
+        .is_some_and(|value| value.split(',').any(|s| !s.trim().is_empty()));
+
+    let mut excluded: Vec<&str> = Vec::new();
     if claims.role == UserRole::Operator {
-        params.excluded_statuses = OPERATOR_HIDDEN_ORDER_STATUSES
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        excluded.extend(OPERATOR_HIDDEN_ORDER_STATUSES);
     }
+    if !has_status_filter {
+        excluded.extend(DEFAULT_HIDDEN_ORDER_STATUSES);
+    }
+    params.excluded_statuses = excluded.into_iter().map(String::from).collect();
 }
 
 pub async fn get_orders(
@@ -1208,7 +1215,7 @@ pub async fn get_orders(
     Extension(claims): Extension<Claims>,
     Query(mut params): Query<OrderQuery>,
 ) -> Result<Json<OrderSearchResponse>> {
-    apply_role_status_scope(&claims, &mut params);
+    apply_status_scope(&claims, &mut params);
     let mut response = admin_queries::get_orders(&state.db, params).await?;
 
     let order_db_ids: Vec<i32> = response.orders.iter().map(|o| o.order.id).collect();
@@ -1318,7 +1325,7 @@ pub async fn export_orders(
     use axum::response::IntoResponse;
     use rust_xlsxwriter::{Format, Workbook};
 
-    apply_role_status_scope(&claims, &mut params);
+    apply_status_scope(&claims, &mut params);
 
     params.limit = Some(i64::MAX);
     params.offset = Some(0);

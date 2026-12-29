@@ -203,6 +203,8 @@ pub const SOLD_ON_SITE_ORDER_STATUS: &str = "sold_on_site";
 pub const OPERATOR_HIDDEN_ORDER_STATUSES: [&str; 5] =
     ["created", "pending", "processing", "declined", "expired"];
 
+pub const DEFAULT_HIDDEN_ORDER_STATUSES: [&str; 3] = ["declined", "expired", "refunded"];
+
 #[derive(Debug, Serialize)]
 pub struct OrderSearchResponse {
     pub orders: Vec<crate::models::OrderResponse>,
