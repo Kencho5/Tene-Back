@@ -46,7 +46,7 @@ fn validate_code(code: String) -> Result<String> {
 async fn load_overview(state: &AppState, user_id: i32) -> Result<ReferralOverview> {
     referral_queries::get_overview(&state.db, user_id)
         .await?
-        .ok_or_else(|| AppError::NotFound("რეფერალი ვერ მოიძებნა".to_string()))
+        .ok_or_else(|| AppError::NotFound("პრომო კოდი ვერ მოიძებნა".to_string()))
 }
 
 pub async fn get_program(State(state): State<AppState>) -> Result<Json<ReferralProgram>> {

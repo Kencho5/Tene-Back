@@ -131,7 +131,7 @@ fn render_order_confirmation(order: &Order, items: &[OrderItem]) -> String {
         Decimal::from(order.referral_discount.unwrap_or(0)) / Decimal::from(100);
     let discount_row = if referral_discount > Decimal::ZERO {
         format!(
-            "<tr><td>რეფერალური ფასდაკლება</td><td class=\"value\">-{} ₾</td></tr>",
+            "<tr><td>პრომო კოდის ფასდაკლება</td><td class=\"value\">-{} ₾</td></tr>",
             format_money(referral_discount)
         )
     } else {

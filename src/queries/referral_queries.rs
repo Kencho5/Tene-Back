@@ -23,7 +23,7 @@ fn owned(statuses: &[&str]) -> Vec<String> {
 }
 
 fn not_found() -> AppError {
-    AppError::NotFound("რეფერალი ვერ მოიძებნა".to_string())
+    AppError::NotFound("პრომო კოდი ვერ მოიძებნა".to_string())
 }
 
 fn push_overview_from(builder: &mut QueryBuilder<'_, Postgres>) {
@@ -325,29 +325,6 @@ pub async fn is_own_referral(
     .await?;
 
     Ok(own)
-}
-
-pub async fn has_previous_order(
-    pool: &PgPool,
-    user_id: Option<i32>,
-    phone_number: &str,
-) -> Result<bool> {
-    let exists = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (
-            SELECT 1 FROM orders
-            WHERE partner_id IS NULL
-              AND status <> ALL($3)
-              AND (user_id = $1
-                   OR RIGHT(regexp_replace(phone_number, '[^0-9]', '', 'g'), 9) = RIGHT($2, 9))
-        )",
-    )
-    .bind(user_id)
-    .bind(phone_number)
-    .bind(owned(&REFERRAL_VOID_STATUSES))
-    .fetch_one(pool)
-    .await?;
-
-    Ok(exists)
 }
 
 const PAYOUT_COLUMNS: &str = "rp.id, rp.referrer_id, rp.amount, rp.iban, rp.account_holder,

@@ -57,7 +57,7 @@ pub async fn ensure_account(state: &AppState, user_id: i32) -> Result<ReferralAc
 
     referral_queries::find_by_user_id(&state.db, user_id)
         .await?
-        .ok_or_else(|| AppError::InternalError("რეფერალური კოდი ვერ შეიქმნა".to_string()))
+        .ok_or_else(|| AppError::InternalError("პრომო კოდი ვერ შეიქმნა".to_string()))
 }
 
 pub async fn save_bank_details(
@@ -115,16 +115,16 @@ pub async fn apply(
 ) -> Result<AppliedReferral> {
     let settings = referral_queries::get_settings(&state.db).await?;
     if !settings.is_enabled {
-        return Err(invalid("რეფერალური პროგრამა დროებით შეჩერებულია"));
+        return Err(invalid("პრომო კოდების პროგრამა დროებით შეჩერებულია"));
     }
 
     let account = referral_queries::find_by_code(&state.db, &code.trim().to_uppercase())
         .await?
         .filter(|account| account.is_active)
-        .ok_or_else(|| invalid("რეფერალური კოდი ვერ მოიძებნა"))?;
+        .ok_or_else(|| invalid("პრომო კოდი ვერ მოიძებნა"))?;
 
-    if buyer.phone_verified {
-        if referral_queries::is_own_referral(
+    if buyer.phone_verified
+        && referral_queries::is_own_referral(
             &state.db,
             account.user_id,
             buyer.user_id,
@@ -132,15 +132,8 @@ pub async fn apply(
             buyer.phone_number,
         )
         .await?
-        {
-            return Err(invalid("საკუთარი რეფერალური კოდის გამოყენება შეუძლებელია"));
-        }
-
-        if referral_queries::has_previous_order(&state.db, buyer.user_id, buyer.phone_number)
-            .await?
-        {
-            return Err(invalid("რეფერალური კოდი მოქმედებს მხოლოდ პირველ შეკვეთაზე"));
-        }
+    {
+        return Err(invalid("საკუთარი პრომო კოდის გამოყენება შეუძლებელია"));
     }
 
     let eligible: Decimal = items
@@ -150,7 +143,7 @@ pub async fn apply(
         .sum();
 
     if eligible <= Decimal::ZERO {
-        return Err(invalid("რეფერალური კოდი კომბო შეთავაზებებზე არ მოქმედებს"));
+        return Err(invalid("პრომო კოდი კომბო შეთავაზებებზე არ მოქმედებს"));
     }
 
     let discount_percent = account.discount_percent.unwrap_or(settings.discount_percent);
