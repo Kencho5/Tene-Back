@@ -63,14 +63,23 @@ pub async fn quote(
     Json(payload): Json<ReferralQuoteRequest>,
 ) -> Result<Json<ReferralQuoteResponse>> {
     let user_id = claims.as_ref().and_then(|c| extract_user_id(c).ok());
-    let phone_number = normalize_phone(&payload.phone_number)?;
-    let phone_verified = orders::is_checkout_phone_verified(
-        &state,
-        user_id,
-        &phone_number,
-        payload.phone_verification_token.as_deref(),
-    )
-    .await?;
+    let phone_number = payload
+        .phone_number
+        .as_deref()
+        .map(normalize_phone)
+        .transpose()?;
+    let phone_verified = match &phone_number {
+        Some(phone_number) => {
+            orders::is_checkout_phone_verified(
+                &state,
+                user_id,
+                phone_number,
+                payload.phone_verification_token.as_deref(),
+            )
+            .await?
+        }
+        None => false,
+    };
 
     let (items, _) = orders::build_order_items(&state, &payload.items).await?;
     let referral = referral_service::apply(
@@ -79,7 +88,7 @@ pub async fn quote(
         &referral_service::ReferralBuyer {
             user_id,
             email: claims.as_ref().map(|c| c.email.as_str()),
-            phone_number: &phone_number,
+            phone_number: phone_number.as_deref().unwrap_or_default(),
             phone_verified,
         },
         &items,

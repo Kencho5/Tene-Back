@@ -197,7 +197,8 @@ pub struct ReferralPayoutRequest {
 #[derive(Debug, Deserialize)]
 pub struct ReferralQuoteRequest {
     pub code: String,
-    pub phone_number: String,
+    #[serde(default)]
+    pub phone_number: Option<String>,
     #[serde(default)]
     pub phone_verification_token: Option<String>,
     pub items: Vec<CartItem>,

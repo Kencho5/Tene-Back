@@ -123,15 +123,16 @@ pub async fn apply(
         .filter(|account| account.is_active)
         .ok_or_else(|| invalid("პრომო კოდი ვერ მოიძებნა"))?;
 
-    if buyer.phone_verified
-        && referral_queries::is_own_referral(
-            &state.db,
-            account.user_id,
-            buyer.user_id,
-            buyer.email,
-            buyer.phone_number,
-        )
-        .await?
+    if buyer.user_id == Some(account.user_id)
+        || (buyer.phone_verified
+            && referral_queries::is_own_referral(
+                &state.db,
+                account.user_id,
+                buyer.user_id,
+                buyer.email,
+                buyer.phone_number,
+            )
+            .await?)
     {
         return Err(invalid("საკუთარი პრომო კოდის გამოყენება შეუძლებელია"));
     }
