@@ -1,3 +1,4 @@
+use chrono::{FixedOffset, NaiveDate, Utc};
 use rust_decimal::{Decimal, dec};
 
 use crate::error::{AppError, Result};
@@ -44,6 +45,12 @@ pub fn calculate_cash_on_delivery_fee(subtotal: Decimal) -> Decimal {
     }
 }
 
+fn same_day_paused() -> bool {
+    let tbilisi = FixedOffset::east_opt(4 * 3600).unwrap();
+    let resumes_on = NaiveDate::from_ymd_opt(2027, 1, 4).unwrap();
+    Utc::now().with_timezone(&tbilisi).date_naive() < resumes_on
+}
+
 pub fn calculate_delivery(
     delivery_type: &str,
     delivery_time: &str,
@@ -62,6 +69,12 @@ pub fn calculate_delivery(
     if delivery_time == "same_day" && !is_tbilisi {
         return Err(AppError::BadRequest(
             "იმავე დღეს მიწოდება ხელმისაწვდომია მხოლოდ თბილისში".to_string(),
+        ));
+    }
+
+    if delivery_time == "same_day" && same_day_paused() {
+        return Err(AppError::BadRequest(
+            "იმავე დღეს მიწოდება ხელმისაწვდომი იქნება 4 იანვრიდან".to_string(),
         ));
     }
 
